@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run midi_core unit tests
+        run: |
+          cmake -S test/host -B build-host
+          cmake --build build-host
+          ctest --test-dir build-host --output-on-failure
+
+  firmware:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for ESP32-C6
+        shell: bash
+        run: |
+          . $IDF_PATH/export.sh
+          idf.py set-target esp32c6
+          idf.py build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-esp32c6
+          path: |
+            build/ble_midi_for_katana.bin
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+            build/flasher_args.json
+
+  # Hardware-in-the-loop: enable once a self-hosted runner with the test rig is registered
+  # (see docs/test-rig.md). The runner needs the label "katana-rig".
+  # hil:
+  #   needs: firmware
+  #   runs-on: [self-hosted, katana-rig]
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/download-artifact@v4
+  #       with: { name: firmware-esp32c6, path: build }
+  #     - run: python -m esptool --chip esp32c6 write_flash @build/flash_args   # from build/
+  #     - run: pip install -r tools/hil/requirements.txt && KB_MIDI_PORT="$KB_MIDI_PORT" pytest tools/hil -v

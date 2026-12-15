@@ -1,0 +1,56 @@
+menu "Katana BLE MIDI bridge"
+
+    config KB_TARGET_NAME_PREFIX
+        string "Amp advertising name prefix"
+        default "KATANA-AIR"
+        help
+            The bridge connects to the first device whose advertised name starts
+            with this (case-insensitive). The KATANA-AIR advertises "KATANA-AIR MIDI".
+
+    config KB_CONNECT_ANY_MIDI_DEVICE
+        bool "Also connect to any device advertising the BLE-MIDI service"
+        default n
+        help
+            Handy with a test peer (a second dev board or a phone app) instead of the amp.
+
+    config KB_KATANA_MODEL_ID
+        hex "Roland model ID used for bridge-generated SysEx"
+        default 0x00000050
+        help
+            00 00 00 50 is the KATANA-AIR. The AIR EX may differ: check the
+            Identity Reply printed at connect, and update this.
+
+    config KB_EDITOR_MODE_ON_CONNECT
+        bool "Send 'editor mode on' when the amp connects"
+        default y
+
+    config KB_FORWARD_AMP_TO_DIN
+        bool "Forward messages from the amp to DIN OUT"
+        default y
+
+    config KB_FILTER_DIN_REALTIME
+        bool "Drop MIDI clock and active sensing from DIN"
+        default y
+
+    config KB_BLE_MAX_PACKET
+        int "Largest BLE-MIDI packet to write"
+        default 20
+        range 6 509
+        help
+            The KATANA-AIR is known to work with 20-byte writes (default MTU).
+            Raise it only after testing with your amp.
+
+    config KB_DIN_UART_NUM
+        int "UART for 5-pin DIN"
+        default 1
+        range 1 2
+
+    config KB_DIN_RX_GPIO
+        int "DIN IN (optocoupler output) GPIO"
+        default 20
+
+    config KB_DIN_TX_GPIO
+        int "DIN OUT GPIO"
+        default 21
+
+endmenu

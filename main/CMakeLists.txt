@@ -1,0 +1,5 @@
+idf_component_register(
+    SRCS "main.c" "din_midi.c" "ble_central.c"
+    INCLUDE_DIRS "."
+    REQUIRES midi_core bt nvs_flash esp_driver_uart esp_timer
+)
