@@ -181,6 +181,26 @@ static void test_encode_long_sysex_roundtrip(size_t payload_len, size_t max_pack
         CHECK(p.lens[i] <= max_packet);
         CHECK(p.pkts[i][0] & 0x80);
     }
+    /* Strict framing: exactly one F7 in total, always preceded by a timestamp byte, and the
+     * payload bytes (everything that is not header/timestamp/F0/F7) rebuild the message exactly. */
+    int f7_count = 0;
+    uint8_t rebuilt[600];
+    size_t rn = 0;
+    for (int i = 0; i < p.count; i++) {
+        for (size_t j = 1; j < p.lens[i]; j++) {
+            uint8_t b = p.pkts[i][j];
+            if (b == 0xF7 && !(j + 1 < p.lens[i] && (p.pkts[i][j + 1] & 0x80))) {
+                f7_count++;
+                CHECK(j >= 2 && (p.pkts[i][j - 1] & 0x80) && p.pkts[i][j - 1] != 0xF7);
+            }
+            if (!(b & 0x80)) {
+                rebuilt[rn++] = b;
+            }
+        }
+    }
+    CHECK(f7_count == 1);
+    CHECK(rn == payload_len && memcmp(rebuilt, sx + 1, payload_len) == 0);
+
     /* last packet ends with [ts][F7] */
     size_t ll = p.lens[p.count - 1];
     CHECK(p.pkts[p.count - 1][ll - 1] == 0xF7);
@@ -363,7 +383,7 @@ int main(void)
     test_encode_cc();
     test_encode_short_sysex_has_ts_before_f7();
     for (size_t mp = 6; mp <= 40; mp++) {
-        for (size_t len = 1; len <= 200; len += 7) {
+        for (size_t len = 0; len <= 130; len++) {
             test_encode_long_sysex_roundtrip(len, mp);
         }
     }

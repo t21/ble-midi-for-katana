@@ -37,13 +37,16 @@ static int encode_sysex(const uint8_t *msg, size_t len, uint8_t hdr, uint8_t ts,
         return cb(pkt, n, ctx) ? 1 : -1;
     }
 
-    /* First packet: [hdr][ts][F0][payload...] */
+    /* First packet: [hdr][ts][F0][payload...] (never past the payload: the F7 needs its own timestamp) */
     size_t first = max_packet - 3;
+    if (first > plen) {
+        first = plen;
+    }
     pkt[0] = hdr;
     pkt[1] = ts;
     pkt[2] = 0xF0;
     memcpy(&pkt[3], payload, first);
-    if (!cb(pkt, max_packet, ctx)) {
+    if (!cb(pkt, 3 + first, ctx)) {
         return -1;
     }
     packets++;
@@ -67,6 +70,9 @@ static int encode_sysex(const uint8_t *msg, size_t len, uint8_t hdr, uint8_t ts,
         }
         /* Continuation packet: [hdr][payload...] */
         size_t chunk = max_packet - 1;
+        if (chunk > remaining) {
+            chunk = remaining;
+        }
         memcpy(&pkt[n], payload + off, chunk);
         n += chunk;
         off += chunk;

@@ -63,7 +63,11 @@ venv: $(STAMP)
 
 build: build-bridge build-peer
 
+# sdkconfig keeps old option values even when the defaults change. Regenerate it when the
+# defaults are newer (this drops menuconfig changes; put lasting ones in sdkconfig.defaults).
 build-bridge:
+	@if [ -f sdkconfig ] && { [ main/Kconfig.projbuild -nt sdkconfig ] || [ sdkconfig.defaults -nt sdkconfig ]; }; then \
+	  echo "Options changed upstream: regenerating sdkconfig"; rm -f sdkconfig; fi
 	$(DOCKER_RUN) sh -c 'cd /project/$(BRIDGE_DIR) && idf.py build'
 
 build-peer:
