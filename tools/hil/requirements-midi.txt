@@ -1,0 +1,2 @@
+# Only for a USB-MIDI interface wired to real DIN jacks (rig A)
+python-rtmidi>=1.5

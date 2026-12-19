@@ -28,17 +28,18 @@ Status: skeleton. Builds for ESP32-C6, unit tests pass, **not yet tried against 
 | `tools/hil/` | Python tools and pytest hardware-in-the-loop tests, through the test peer (`--serial`) or a USB-MIDI interface (`--port`) |
 | `docs/` | Plan, wiring, test rig options |
 
-## Build and flash (ESP-IDF v6.1)
+## Build and flash
 
-**New to ESP-IDF? Follow [docs/setup-macos.md](docs/setup-macos.md)**: installing the tools, finding which serial port is which board, flashing both boards and talking to the amp.
-
-Short version, once ESP-IDF is installed:
+Builds run in Docker (`espressif/idf:v6.1.1`); flashing and the monitor run on the computer from a project-local
+Python environment. Step by step, including which port is which board: [docs/setup-macos.md](docs/setup-macos.md).
 
 ```sh
-. ~/esp/esp-idf/export.sh              # in every new terminal, or `get_idf`
-idf.py set-target esp32c6              # once
-idf.py menuconfig                      # optional: "Katana BLE MIDI bridge" pins, model ID, options
-idf.py -p /dev/cu.usbmodemXXXX build flash monitor
+make venv                                   # once
+make build                                  # bridge + test peer, in Docker
+make ports
+make flash-bridge PORT=/dev/cu.usbmodemXXXX
+make monitor-bridge PORT=/dev/cu.usbmodemXXXX
+make flash-peer PORT=/dev/cu.usbmodemYYYY
 ```
 
 First connection: power the amp, hold its Bluetooth button until the indicator flashes fast (pairing mode),
@@ -49,7 +50,6 @@ then reset the bridge. The log shows `BLE-MIDI link ready` and the amp's Identit
 
 ```sh
 cmake -S test/host -B build-host && cmake --build build-host && ctest --test-dir build-host
-pip install -r tools/hil/requirements.txt
 python tools/hil/midi_probe.py --list
 KB_MIDI_PORT="UM-ONE" pytest tools/hil -v     # needs the rig, see docs/test-rig.md
 ```
@@ -57,7 +57,7 @@ KB_MIDI_PORT="UM-ONE" pytest tools/hil -v     # needs the rig, see docs/test-rig
 ## Testing without DIN parts (C6-Zero test peer)
 
 ```sh
-cd test_peer && idf.py set-target esp32c6 && idf.py -p /dev/cu.usbmodemXXXX flash   # the Zero
+make flash-peer PORT=/dev/cu.usbmodemYYYY   # the Zero
 ```
 
 Wire Zero GPIO21 -> bridge GPIO20, bridge GPIO21 -> Zero GPIO20, GND to GND, each board on its own USB.
