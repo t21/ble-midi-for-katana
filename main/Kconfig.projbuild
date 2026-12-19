@@ -70,15 +70,17 @@ menu "Katana BLE MIDI bridge"
 
     config KB_BLE_CONN_ITVL_MIN
         int "Connection interval min (x 1.25 ms)"
-        default 6
+        default 12
         range 6 3200
 
     config KB_BLE_CONN_ITVL_MAX
         int "Connection interval max (x 1.25 ms)"
-        default 9
+        default 24
         range 6 3200
         help
-            6-9 (7.5-11.25 ms) is what the KATANA-AIR EX asks for.
+            12-24 (15-30 ms) connected on the first hardware test; connecting at 6-9
+            (what the amp later asks for) timed out. After a failed attempt the bridge
+            tries 24-40 instead.
 
     config KB_BLE_ACCEPT_PARAM_UPDATES
         bool "Accept connection parameter update requests from the amp"

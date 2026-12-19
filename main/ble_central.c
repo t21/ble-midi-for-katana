@@ -44,6 +44,10 @@ static volatile bool s_ready;
 static blemidi_decoder_t s_decoder;
 static SemaphoreHandle_t s_tx_lock;
 static esp_timer_handle_t s_rescan_timer;
+static ble_addr_t s_last_adv_addr;
+static uint8_t s_last_adv_type = 0xFF;
+static int64_t s_last_not_conn_log;
+static unsigned s_connect_attempt;
 
 static int gap_event(struct ble_gap_event *event, void *arg);
 static void start_scan(void);
@@ -299,7 +303,7 @@ static void start_scan(void)
     }
     struct ble_gap_disc_params p = {
         .passive = 0, /* active: the name is often only in the scan response */
-        .filter_duplicates = 1,
+        .filter_duplicates = 0, /* keep reporting, so a change to connectable is seen */
     };
     int rc = ble_gap_disc(s_own_addr_type, BLE_HS_FOREVER, &p, gap_event, NULL);
     if (rc != 0 && rc != BLE_HS_EALREADY) {
@@ -336,32 +340,54 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     char buf[40];
 
     switch (event->type) {
-    case BLE_GAP_EVENT_DISC:
-        if (adv_matches(&event->disc)) {
-            ESP_LOGI(TAG, "found amp %s, connecting", addr_str(&event->disc.addr, buf));
-            ble_gap_disc_cancel();
-            /*
-             * Connect straight away with the interval the amp asks for later (7.5-11.25 ms), so no
-             * connection update is needed: the amp never answered one, and the link dropped with an
-             * LL response timeout 40 s later. 4 s supervision timeout.
-             */
-            const struct ble_gap_conn_params cp = {
-                .scan_itvl = 0x0010,
-                .scan_window = 0x0010,
-                .itvl_min = CONFIG_KB_BLE_CONN_ITVL_MIN,
-                .itvl_max = CONFIG_KB_BLE_CONN_ITVL_MAX,
-                .latency = 0,
-                .supervision_timeout = 400,
-                .min_ce_len = 0,
-                .max_ce_len = 0,
-            };
-            int rc = ble_gap_connect(s_own_addr_type, &event->disc.addr, 30000, &cp, gap_event, NULL);
-            if (rc != 0) {
-                ESP_LOGE(TAG, "connect failed: %d", rc);
-                schedule_rescan();
+    case BLE_GAP_EVENT_DISC: {
+        const struct ble_gap_disc_desc *disc = &event->disc;
+        /* The name may sit in the scan response, so remember each address's advertising type. */
+        if (disc->event_type != BLE_HCI_ADV_RPT_EVTYPE_SCAN_RSP) {
+            s_last_adv_addr = disc->addr;
+            s_last_adv_type = disc->event_type;
+        }
+        if (!adv_matches(disc)) {
+            return 0;
+        }
+        uint8_t type = disc->event_type;
+        if (type == BLE_HCI_ADV_RPT_EVTYPE_SCAN_RSP) {
+            type = ble_addr_cmp(&s_last_adv_addr, &disc->addr) == 0 ? s_last_adv_type : 0xFF;
+        }
+        bool connectable = type == BLE_HCI_ADV_RPT_EVTYPE_ADV_IND || type == BLE_HCI_ADV_RPT_EVTYPE_DIR_IND;
+        if (!connectable) {
+            int64_t now = esp_timer_get_time();
+            if (now - s_last_not_conn_log > 10 * 1000 * 1000) {
+                s_last_not_conn_log = now;
+                ESP_LOGW(TAG, "amp %s is advertising but not accepting connections (type %d). Press its "
+                              "Bluetooth button so the light blinks.", addr_str(&disc->addr, buf), type);
             }
+            return 0;
+        }
+        /* Interval choices: the first one connected on the first hardware test; the second is
+         * NimBLE's default (30-50 ms). Alternate after each failed attempt. */
+        static const uint16_t itvl[][2] = {{CONFIG_KB_BLE_CONN_ITVL_MIN, CONFIG_KB_BLE_CONN_ITVL_MAX}, {24, 40}};
+        const uint16_t *iv = itvl[s_connect_attempt % 2];
+        ESP_LOGI(TAG, "found amp %s, rssi %d, connecting (interval %u-%u x 1.25 ms)", addr_str(&disc->addr, buf),
+                 disc->rssi, iv[0], iv[1]);
+        ble_gap_disc_cancel();
+        const struct ble_gap_conn_params cp = {
+            .scan_itvl = 0x0010,
+            .scan_window = 0x0010,
+            .itvl_min = iv[0],
+            .itvl_max = iv[1],
+            .latency = 0,
+            .supervision_timeout = 400, /* 4 s */
+            .min_ce_len = 0,
+            .max_ce_len = 0,
+        };
+        int rc = ble_gap_connect(s_own_addr_type, &disc->addr, 10000, &cp, gap_event, NULL);
+        if (rc != 0) {
+            ESP_LOGE(TAG, "connect failed: %d", rc);
+            schedule_rescan();
         }
         return 0;
+    }
 
     case BLE_GAP_EVENT_DISC_COMPLETE:
         if (s_conn == BLE_HS_CONN_HANDLE_NONE && !ble_gap_conn_active()) {
@@ -371,7 +397,9 @@ static int gap_event(struct ble_gap_event *event, void *arg)
 
     case BLE_GAP_EVENT_CONNECT: {
         if (event->connect.status != 0) {
-            ESP_LOGW(TAG, "connection failed: %d", event->connect.status);
+            s_connect_attempt++;
+            ESP_LOGW(TAG, "connection attempt failed: %d%s", event->connect.status,
+                     event->connect.status == BLE_HS_ETIMEOUT ? " (timeout: the amp did not answer)" : "");
             schedule_rescan();
             return 0;
         }
