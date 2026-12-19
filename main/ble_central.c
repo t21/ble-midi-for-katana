@@ -340,12 +340,16 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         if (adv_matches(&event->disc)) {
             ESP_LOGI(TAG, "found amp %s, connecting", addr_str(&event->disc.addr, buf));
             ble_gap_disc_cancel();
-            /* 15-30 ms interval, 4 s supervision timeout: a bit more slack than the defaults. */
+            /*
+             * Connect straight away with the interval the amp asks for later (7.5-11.25 ms), so no
+             * connection update is needed: the amp never answered one, and the link dropped with an
+             * LL response timeout 40 s later. 4 s supervision timeout.
+             */
             const struct ble_gap_conn_params cp = {
                 .scan_itvl = 0x0010,
                 .scan_window = 0x0010,
-                .itvl_min = 12,
-                .itvl_max = 24,
+                .itvl_min = CONFIG_KB_BLE_CONN_ITVL_MIN,
+                .itvl_max = CONFIG_KB_BLE_CONN_ITVL_MAX,
                 .latency = 0,
                 .supervision_timeout = 400,
                 .min_ce_len = 0,
@@ -440,12 +444,21 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     }
 
     case BLE_GAP_EVENT_L2CAP_UPDATE_REQ:
-    case BLE_GAP_EVENT_CONN_UPDATE_REQ:
-        ESP_LOGI(TAG, "amp requests interval %u-%u x 1.25 ms, latency %u, timeout %u x 10 ms",
-                 event->conn_update_req.peer_params->itvl_min, event->conn_update_req.peer_params->itvl_max,
-                 event->conn_update_req.peer_params->latency,
-                 event->conn_update_req.peer_params->supervision_timeout);
-        return 0; /* accept */
+    case BLE_GAP_EVENT_CONN_UPDATE_REQ: {
+        const struct ble_gap_upd_params *p = event->conn_update_req.peer_params;
+        struct ble_gap_conn_desc d;
+        bool in_range = ble_gap_conn_find(event->conn_update_req.conn_handle, &d) == 0 &&
+                        d.conn_itvl >= p->itvl_min && d.conn_itvl <= p->itvl_max;
+#if CONFIG_KB_BLE_ACCEPT_PARAM_UPDATES
+        bool accept = !in_range;
+#else
+        bool accept = false;
+#endif
+        ESP_LOGI(TAG, "amp requests interval %u-%u x 1.25 ms, latency %u, timeout %u x 10 ms (now %u): %s",
+                 p->itvl_min, p->itvl_max, p->latency, p->supervision_timeout, d.conn_itvl,
+                 accept ? "accepting" : (in_range ? "already in range, declining" : "declining"));
+        return accept ? 0 : BLE_ERR_CONN_PARMS;
+    }
 
     case BLE_GAP_EVENT_PHY_UPDATE_COMPLETE:
         ESP_LOGI(TAG, "PHY update: status %d, tx %u, rx %u", event->phy_updated.status, event->phy_updated.tx_phy,

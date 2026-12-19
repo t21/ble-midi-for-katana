@@ -60,6 +60,26 @@ menu "Katana BLE MIDI bridge"
             Avoids a switch to the 2M PHY, which some peripherals handle badly.
             MIDI needs nowhere near the extra bandwidth.
 
+    config KB_BLE_CONN_ITVL_MIN
+        int "Connection interval min (x 1.25 ms)"
+        default 6
+        range 6 3200
+
+    config KB_BLE_CONN_ITVL_MAX
+        int "Connection interval max (x 1.25 ms)"
+        default 9
+        range 6 3200
+        help
+            6-9 (7.5-11.25 ms) is what the KATANA-AIR EX asks for.
+
+    config KB_BLE_ACCEPT_PARAM_UPDATES
+        bool "Accept connection parameter update requests from the amp"
+        default n
+        help
+            Off by default: on the first hardware test the amp never answered the
+            resulting link-layer update, and the link dropped 40 s later
+            (LL response timeout, reason 0x222).
+
     config KB_DIN_UART_NUM
         int "UART for 5-pin DIN"
         default 1

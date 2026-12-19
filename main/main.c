@@ -79,19 +79,38 @@ static void din_to_ble_task(void *arg)
 
 /* ---- BLE -> DIN ---- */
 
-static void handle_identity_reply(const uint8_t *msg, size_t len)
+static void log_hex_info(const char *prefix, const uint8_t *msg, size_t len)
 {
-    /* F0 7E <dev> 06 02 <man> <fam lo> <fam hi> <num lo> <num hi> <ver x4> F7 */
+    char line[3 * 24 + 8];
+    size_t n = 0;
+    for (size_t i = 0; i < len && n + 4 < sizeof(line); i++) {
+        n += (size_t)snprintf(&line[n], sizeof(line) - n, "%02X ", msg[i]);
+    }
+    ESP_LOGI(TAG, "%s: %s%s", prefix, line, len > 24 ? "..." : "");
+}
+
+static void handle_amp_sysex(const uint8_t *msg, size_t len)
+{
+    /* Identity reply: F0 7E <dev> 06 02 <man> <family x2> <number x2> <version x4> F7 */
     if (len >= 15 && msg[1] == 0x7E && msg[3] == 0x06 && msg[4] == 0x02) {
-        ESP_LOGI(TAG, "Identity reply: manufacturer %02X family %02X%02X model %02X%02X version %02X%02X%02X%02X",
-                 msg[5], msg[7], msg[6], msg[9], msg[8], msg[10], msg[11], msg[12], msg[13]);
+        log_hex_info("Identity reply", msg, len);
+        return;
+    }
+    /* Roland exclusive: log the model ID the amp itself uses, whenever it changes. */
+    static uint8_t last_model[4];
+    roland_msg_t r;
+    if (roland_parse(msg, len, &r) && memcmp(last_model, r.model.bytes, 4) != 0) {
+        memcpy(last_model, r.model.bytes, 4);
+        ESP_LOGI(TAG, "amp speaks Roland model ID %02X %02X %02X %02X (cmd %02X, addr %02X %02X %02X %02X)",
+                 r.model.bytes[0], r.model.bytes[1], r.model.bytes[2], r.model.bytes[3], r.command, r.addr.bytes[0],
+                 r.addr.bytes[1], r.addr.bytes[2], r.addr.bytes[3]);
     }
 }
 
 static void on_ble_msg(const uint8_t *msg, size_t len, void *ctx)
 {
     if (len > 0 && msg[0] == 0xF0) {
-        handle_identity_reply(msg, len);
+        handle_amp_sysex(msg, len);
     }
     if (xMessageBufferSend(s_ble_to_din, msg, len, 0) != len) {
         ESP_LOGW(TAG, "BLE->DIN buffer full, dropped %u bytes", (unsigned)len);
