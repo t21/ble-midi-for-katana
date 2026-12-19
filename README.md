@@ -30,12 +30,15 @@ Status: skeleton. Builds for ESP32-C6, unit tests pass, **not yet tried against 
 
 ## Build and flash (ESP-IDF v6.1)
 
+**New to ESP-IDF? Follow [docs/setup-macos.md](docs/setup-macos.md)**: installing the tools, finding which serial port is which board, flashing both boards and talking to the amp.
+
+Short version, once ESP-IDF is installed:
+
 ```sh
-# once: install ESP-IDF v6.1.x, see https://docs.espressif.com/projects/esp-idf/en/stable/esp32c6/get-started/
-. $IDF_PATH/export.sh
-idf.py set-target esp32c6
-idf.py menuconfig          # "Katana BLE MIDI bridge": pins, model ID, options
-idf.py build flash monitor
+. ~/esp/esp-idf/export.sh              # in every new terminal, or `get_idf`
+idf.py set-target esp32c6              # once
+idf.py menuconfig                      # optional: "Katana BLE MIDI bridge" pins, model ID, options
+idf.py -p /dev/cu.usbmodemXXXX build flash monitor
 ```
 
 First connection: power the amp, hold its Bluetooth button until the indicator flashes fast (pairing mode),
