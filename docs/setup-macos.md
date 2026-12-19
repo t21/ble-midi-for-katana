@@ -3,17 +3,18 @@
 The firmware is built inside Espressif's Docker image (`espressif/idf:v6.1.1`), so ESP-IDF and its compilers never
 touch your Mac. Docker Desktop on macOS cannot pass USB serial ports into a container, so flashing and the serial
 monitor run on the Mac, using a small Python environment inside the project folder (`.venv`). Delete the project
-folder and everything is gone.
+folder (and `uv cache clean`) and everything is gone.
 
 Every command is typed in Terminal, in the project folder. Lines starting with `#` are comments.
 
 ## 1. Install (once)
 
 1. Install [Docker Desktop for Mac](https://www.docker.com/products/docker-desktop/) and start it.
-2. Check that Python 3 exists (macOS asks to install the developer tools the first time; say yes):
+2. Install [uv](https://docs.astral.sh/uv/), a small tool that gives the project its own Python 3.13
+   (kept in uv's cache, separate from any Python already on the Mac):
 
 ```sh
-python3 --version            # 3.10 or newer
+brew install uv
 ```
 
 3. Get the code and set up the project's Python tools:
@@ -21,7 +22,7 @@ python3 --version            # 3.10 or newer
 ```sh
 cd ~/Projects/ble-midi-for-katana
 git pull
-make venv                    # creates ./.venv with esptool, the serial monitor and the test tools
+make venv                    # creates ./.venv (Python 3.13) with esptool, the serial monitor and the test tools
 docker pull espressif/idf:v6.1.1
 ```
 

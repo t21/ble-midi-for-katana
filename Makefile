@@ -31,12 +31,33 @@ help:
 
 # ---------- host Python tools ----------
 
-$(PY):
-	python3 -m venv $(VENV)
-	$(PY) -m pip install --upgrade pip
-	$(PY) -m pip install esptool esp-idf-monitor -r tools/hil/requirements.txt
+# Python for the host tools. uv (brew install uv) fetches its own Python $(VENV_PYTHON) into its cache,
+# so a too-new or broken system/Homebrew Python does not matter. Without uv: make venv PYTHON=python3.13
+VENV_PYTHON ?= 3.13
+PYTHON      ?=
+PY_PKGS     := esptool esp-idf-monitor -r tools/hil/requirements.txt
+STAMP       := $(VENV)/.installed
 
-venv: $(PY)
+$(STAMP):
+	@rm -rf $(VENV)
+	@if [ -n "$(PYTHON)" ]; then \
+	  $(PYTHON) -m venv $(VENV) && \
+	  $(PY) -m pip install --upgrade pip && \
+	  $(PY) -m pip install --only-binary cryptography $(PY_PKGS); \
+	elif command -v uv >/dev/null 2>&1; then \
+	  uv venv --python $(VENV_PYTHON) $(VENV) && \
+	  uv pip install --python $(PY) --only-binary cryptography $(PY_PKGS); \
+	else \
+	  echo "uv not found. Install it with:  brew install uv   then run make venv again."; \
+	  echo "(Or use a Python 3.10-3.13 you already have:  make venv PYTHON=python3.13)"; \
+	  exit 1; \
+	fi
+	@touch $(STAMP)
+	@echo "Python tools ready in $(VENV)"
+
+$(PY): $(STAMP)
+
+venv: $(STAMP)
 
 # ---------- build (Docker) ----------
 
@@ -65,21 +86,21 @@ need-port:
 ports:
 	@ls /dev/cu.usbmodem* /dev/cu.usbserial* /dev/cu.wchusbserial* 2>/dev/null || echo "no USB serial ports found"
 
-flash-bridge: need-port $(PY)
+flash-bridge: need-port $(STAMP)
 	cd build && ../$(PY) -m esptool --chip esp32c6 -p $(PORT) -b $(BAUD) write-flash @flash_args
 
-monitor-bridge: need-port $(PY)
+monitor-bridge: need-port $(STAMP)
 	$(PY) -m esp_idf_monitor -p $(PORT) -d build/$(BRIDGE_APP).elf
 
-erase-bridge: need-port $(PY)
+erase-bridge: need-port $(STAMP)
 	$(PY) -m esptool --chip esp32c6 -p $(PORT) erase-flash
 
 # The peer's USB port carries raw MIDI, so there is no monitor target for it.
-flash-peer: need-port $(PY)
+flash-peer: need-port $(STAMP)
 	cd $(PEER_DIR)/build && ../../$(PY) -m esptool --chip esp32c6 -p $(PORT) -b $(BAUD) write-flash @flash_args
 
 # Hardware-in-the-loop tests through the test peer
-hil: need-port $(PY)
+hil: need-port $(STAMP)
 	KB_SERIAL=$(PORT) $(PY) -m pytest tools/hil -v
 
 clean:
