@@ -1,0 +1,8 @@
+CONFIG_IDF_TARGET="esp32c6"
+
+# The USB port carries raw MIDI bytes, so keep logs off it: console on UART0 only
+# (GPIO16 TX / GPIO17 RX on the C6-Zero header).
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y

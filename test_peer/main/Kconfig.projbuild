@@ -1,0 +1,16 @@
+menu "Katana test peer"
+
+    config TP_UART_NUM
+        int "UART for the MIDI wire"
+        default 1
+        range 1 1
+
+    config TP_TX_GPIO
+        int "MIDI wire TX GPIO (to the bridge's DIN RX)"
+        default 21
+
+    config TP_RX_GPIO
+        int "MIDI wire RX GPIO (from the bridge's DIN TX)"
+        default 20
+
+endmenu

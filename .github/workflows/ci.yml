@@ -14,6 +14,10 @@ jobs:
           cmake -S test/host -B build-host
           cmake --build build-host
           ctest --test-dir build-host --output-on-failure
+      - name: Python tool tests (offline)
+        run: |
+          pip install pytest pyserial
+          cd tools/hil && pytest -q
 
   firmware:
     runs-on: ubuntu-latest
@@ -24,6 +28,13 @@ jobs:
         shell: bash
         run: |
           . $IDF_PATH/export.sh
+          idf.py set-target esp32c6
+          idf.py build
+      - name: Build test peer (C6-Zero)
+        shell: bash
+        run: |
+          . $IDF_PATH/export.sh
+          cd test_peer
           idf.py set-target esp32c6
           idf.py build
       - uses: actions/upload-artifact@v4

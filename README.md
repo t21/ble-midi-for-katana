@@ -24,7 +24,8 @@ Status: skeleton. Builds for ESP32-C6, unit tests pass, **not yet tried against 
 | `components/midi_core/` | Pure C, host-testable: MIDI stream parser, BLE-MIDI framing, Roland SysEx + KATANA addresses |
 | `main/` | ESP-IDF app: NimBLE central (`ble_central.c`), DIN UART (`din_midi.c`), bridge tasks (`main.c`), `Kconfig.projbuild` |
 | `test/host/` | Unit tests for `midi_core` (gcc + ASan/UBSan, no IDF needed) |
-| `tools/hil/` | Python (mido) tools and pytest hardware-in-the-loop tests via a USB-MIDI interface |
+| `test_peer/` | Firmware for a second board (Waveshare ESP32-C6-Zero): raw MIDI between the Mac's USB serial and a 3.3 V wire to the bridge, for testing without DIN parts |
+| `tools/hil/` | Python tools and pytest hardware-in-the-loop tests, through the test peer (`--serial`) or a USB-MIDI interface (`--port`) |
 | `docs/` | Plan, wiring, test rig options |
 
 ## Build and flash (ESP-IDF v6.1)
@@ -49,6 +50,23 @@ pip install -r tools/hil/requirements.txt
 python tools/hil/midi_probe.py --list
 KB_MIDI_PORT="UM-ONE" pytest tools/hil -v     # needs the rig, see docs/test-rig.md
 ```
+
+## Testing without DIN parts (C6-Zero test peer)
+
+```sh
+cd test_peer && idf.py set-target esp32c6 && idf.py -p /dev/cu.usbmodemXXXX flash   # the Zero
+```
+
+Wire Zero GPIO21 -> bridge GPIO20, bridge GPIO21 -> Zero GPIO20, GND to GND, each board on its own USB.
+Then, with the bridge connected to the amp:
+
+```sh
+python tools/hil/midi_probe.py --list                                   # find the Zero's port
+python tools/hil/midi_probe.py --serial /dev/cu.usbmodemXXXX identity
+KB_SERIAL=/dev/cu.usbmodemXXXX pytest tools/hil -v
+```
+
+The Zero's USB port carries only raw MIDI bytes; its log goes to UART0 (GPIO16/17).
 
 ## Protocol notes and credits
 
