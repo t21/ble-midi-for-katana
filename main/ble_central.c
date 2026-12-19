@@ -446,15 +446,21 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         return BLE_GAP_REPEAT_PAIRING_RETRY;
     }
 
-    case BLE_GAP_EVENT_NOTIFY_RX:
+    case BLE_GAP_EVENT_NOTIFY_RX: {
+        uint8_t data[512];
+        uint16_t len = 0;
+        if (ble_hs_mbuf_to_flat(event->notify_rx.om, data, sizeof(data), &len) != 0) {
+            return 0;
+        }
+#if CONFIG_KB_LOG_BLE_RX
+        ESP_LOGI(TAG, "rx handle %u, %u bytes:", event->notify_rx.attr_handle, len);
+        ESP_LOG_BUFFER_HEX_LEVEL(TAG, data, len, ESP_LOG_INFO);
+#endif
         if (event->notify_rx.attr_handle == s_chr_val) {
-            uint8_t data[512];
-            uint16_t len = 0;
-            if (ble_hs_mbuf_to_flat(event->notify_rx.om, data, sizeof(data), &len) == 0) {
-                blemidi_decode_packet(&s_decoder, data, len);
-            }
+            blemidi_decode_packet(&s_decoder, data, len);
         }
         return 0;
+    }
 
     case BLE_GAP_EVENT_MTU:
         s_mtu = event->mtu.value;

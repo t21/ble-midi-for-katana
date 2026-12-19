@@ -104,6 +104,7 @@ static void handle_amp_sysex(const uint8_t *msg, size_t len)
     }
     /* Roland exclusive: log the model ID the amp itself uses, whenever it changes. */
     static uint8_t last_model[4];
+    log_hex_info("amp SysEx", msg, len);
     roland_msg_t r;
     if (s_probing && roland_parse(msg, len, &r)) {
         xSemaphoreGive(s_reply_sem); /* any Roland reply counts as an answer */
@@ -167,30 +168,35 @@ static void connect_task(void *arg)
 #if CONFIG_KB_PROBE_MODEL_ID
         static const uint32_t candidates[] = {CONFIG_KB_KATANA_MODEL_ID, 0x00000050, 0x0000050C, 0x00000C05,
                                               0x0000000C, 0x00000005, 0x00000033};
+        static const uint8_t devices[] = {0x00, 0x10, 0x7F};
         bool found = false;
         s_probing = true;
-        for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]) && ble_central_is_ready(); i++) {
-            if (i > 0 && candidates[i] == candidates[0]) {
-                continue;
+        for (size_t d = 0; d < sizeof(devices) && !found; d++) {
+            for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]) && ble_central_is_ready(); i++) {
+                if (i > 0 && candidates[i] == candidates[0]) {
+                    continue;
+                }
+                roland_model_t m = model_from_u32(candidates[i]);
+                ESP_LOGI(TAG, "probe: device ID %02X, model ID %02X %02X %02X %02X", devices[d], m.bytes[0],
+                         m.bytes[1], m.bytes[2], m.bytes[3]);
+                xSemaphoreTake(s_reply_sem, 0); /* clear a stale answer */
+                uint8_t on = 0x01;
+                n = roland_build_dt1(buf, sizeof(buf), devices[d], m, KATANA_ADDR_EDITOR_MODE, &on, 1);
+                ble_central_send(buf, n);
+                vTaskDelay(pdMS_TO_TICKS(200));
+                n = roland_build_rq1(buf, sizeof(buf), devices[d], m, KATANA_ADDR_CHANNEL, 2);
+                ble_central_send(buf, n);
+                if (xSemaphoreTake(s_reply_sem, pdMS_TO_TICKS(1000)) == pdTRUE) {
+                    s_model = m;
+                    found = true;
+                    ESP_LOGW(TAG,
+                             "probe: the amp answers to device ID %02X, model ID %02X %02X %02X %02X  <-- set "
+                             "KB_KATANA_MODEL_ID to 0x%08" PRIX32,
+                             devices[d], m.bytes[0], m.bytes[1], m.bytes[2], m.bytes[3], candidates[i]);
+                    break;
+                }
+                ESP_LOGI(TAG, "probe: no answer");
             }
-            roland_model_t m = model_from_u32(candidates[i]);
-            ESP_LOGI(TAG, "probe: trying model ID %02X %02X %02X %02X", m.bytes[0], m.bytes[1], m.bytes[2],
-                     m.bytes[3]);
-            xSemaphoreTake(s_reply_sem, 0); /* clear a stale answer */
-            n = katana_build_editor_mode(buf, sizeof(buf), m, true);
-            ble_central_send(buf, n);
-            vTaskDelay(pdMS_TO_TICKS(200));
-            n = roland_build_rq1(buf, sizeof(buf), ROLAND_DEFAULT_DEVICE_ID, m, KATANA_ADDR_CHANNEL, 2);
-            ble_central_send(buf, n);
-            if (xSemaphoreTake(s_reply_sem, pdMS_TO_TICKS(1000)) == pdTRUE) {
-                s_model = m;
-                found = true;
-                ESP_LOGW(TAG, "probe: the amp answers to model ID %02X %02X %02X %02X  <-- set this as "
-                              "KB_KATANA_MODEL_ID (0x%08" PRIX32 ")",
-                         m.bytes[0], m.bytes[1], m.bytes[2], m.bytes[3], candidates[i]);
-                break;
-            }
-            ESP_LOGI(TAG, "probe: no answer");
         }
         s_probing = false;
         if (!found) {

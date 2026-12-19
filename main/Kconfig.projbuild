@@ -42,11 +42,17 @@ menu "Katana BLE MIDI bridge"
 
     config KB_BLE_MAX_PACKET
         int "Largest BLE-MIDI packet to write"
-        default 20
+        default 64
         range 6 509
         help
-            The KATANA-AIR is known to work with 20-byte writes (default MTU).
-            Raise it only after testing with your amp.
+            Writes are also capped at MTU-3. 64 keeps every Katana request in a single
+            packet (the AIR EX negotiates MTU 96). Set 20 to test split SysEx.
+
+    config KB_LOG_BLE_RX
+        bool "Log every raw BLE notification from the amp (hex)"
+        default y
+        help
+            Debug aid while the AIR EX protocol is being worked out.
 
     config KB_BLE_BONDING
         bool "Bond with the amp (store pairing keys)"
