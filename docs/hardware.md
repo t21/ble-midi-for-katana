@@ -1,5 +1,24 @@
 # Hardware: ESP32-C6 + 5-pin DIN MIDI
 
+## Boards in use
+
+| Board | Role | Notes |
+|---|---|---|
+| Waveshare ESP32-C6-DEV-KIT-N8 | The bridge | One USB-C carries both the CH343 USB-UART (UART0 console) and native USB-JTAG. DIN on GPIO20 (RX) / GPIO21 (TX) |
+| Waveshare ESP32-C6-Zero | Test peer now, first pedal later | Native USB only. GPIO20/21 on the right header, WS2812 LED on GPIO8 |
+
+### Board-to-board link (no DIN parts needed)
+
+For testing before the DIN jacks arrive, the two boards can talk MIDI at 3.3 V logic level:
+
+```
+Zero GPIO21 (TX) ---> N8 GPIO20 (RX)
+N8 GPIO21 (TX)   ---> Zero GPIO20 (RX)
+Zero GND         ---- N8 GND
+```
+
+Power each board from its own USB-C. Do not connect 3V3 or 5V between them, and never wire a logic pin straight to a DIN jack.
+
 ## Parts (first prototype)
 
 | Part | Notes | Approx. price |
@@ -23,7 +42,8 @@ DIN pin 4 --[220R]--+--> opto LED anode
 DIN pin 5 ----------+--> opto LED cathode
 DIN pin 2: not connected on MIDI IN
 
-H11L1: VCC = 3.3 V, GND = GND, output (open collector) -> GPIO20, with 470R..4.7k pull-up to 3.3 V
+H11L1 pins: 1 = LED anode, 2 = LED cathode, 4 = output, 5 = GND, 6 = VCC (3.3 V), 100 nF from pin 6 to GND.
+Pin 4 (open collector) -> GPIO20, with a 1k pull-up to 3.3 V.
 ```
 
 MIDI OUT (ESP32-C6 -> DIN), MIDI 1.0 3.3 V variant (MMA CA-033):
