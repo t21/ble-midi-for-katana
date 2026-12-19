@@ -20,6 +20,14 @@ menu "Katana BLE MIDI bridge"
             00 00 00 50 is the KATANA-AIR. The AIR EX may differ: check the
             Identity Reply printed at connect, and update this.
 
+    config KB_PROBE_MODEL_ID
+        bool "On connect, find which Roland model ID the amp answers to"
+        default y
+        help
+            Tries candidate model IDs (editor mode + read of the current channel)
+            and logs the one the amp answers. Needs nothing but the bridge and the amp.
+            Turn off once KB_KATANA_MODEL_ID is set correctly.
+
     config KB_EDITOR_MODE_ON_CONNECT
         bool "Send 'editor mode on' when the amp connects"
         default y

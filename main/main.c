@@ -7,6 +7,7 @@
  * SysEx is passed through untouched in both directions, so a pedal (or a PC
  * behind a USB-MIDI interface) can send Roland DT1/RQ1 messages straight to the amp.
  */
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -15,6 +16,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/message_buffer.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
 #include "roland_sysex.h"
@@ -79,6 +81,10 @@ static void din_to_ble_task(void *arg)
 
 /* ---- BLE -> DIN ---- */
 
+static SemaphoreHandle_t s_reply_sem;
+static volatile bool s_probing;
+static roland_model_t s_model; /* model ID used for bridge-generated SysEx */
+
 static void log_hex_info(const char *prefix, const uint8_t *msg, size_t len)
 {
     char line[3 * 24 + 8];
@@ -99,6 +105,9 @@ static void handle_amp_sysex(const uint8_t *msg, size_t len)
     /* Roland exclusive: log the model ID the amp itself uses, whenever it changes. */
     static uint8_t last_model[4];
     roland_msg_t r;
+    if (s_probing && roland_parse(msg, len, &r)) {
+        xSemaphoreGive(s_reply_sem); /* any Roland reply counts as an answer */
+    }
     if (roland_parse(msg, len, &r) && memcmp(last_model, r.model.bytes, 4) != 0) {
         memcpy(last_model, r.model.bytes, 4);
         ESP_LOGI(TAG, "amp speaks Roland model ID %02X %02X %02X %02X (cmd %02X, addr %02X %02X %02X %02X)",
@@ -134,25 +143,74 @@ static void ble_to_din_task(void *arg)
 
 /* ---- link events ---- */
 
-static roland_model_t configured_model(void)
+static roland_model_t model_from_u32(uint32_t m)
 {
-    uint32_t m = CONFIG_KB_KATANA_MODEL_ID;
     roland_model_t model = {{(m >> 24) & 0x7F, (m >> 16) & 0x7F, (m >> 8) & 0x7F, m & 0x7F}};
     return model;
 }
 
+/*
+ * Runs on every connect: identity request, then editor mode. With KB_PROBE_MODEL_ID it first
+ * finds which Roland model ID the amp answers to (editor mode + RQ1 of the current channel
+ * for each candidate) and keeps using that one.
+ */
+static void connect_task(void *arg)
+{
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        vTaskDelay(pdMS_TO_TICKS(300));
+        uint8_t buf[32];
+        size_t n = midi_build_identity_request(buf, sizeof(buf), 0x7F);
+        ble_central_send(buf, n);
+        vTaskDelay(pdMS_TO_TICKS(300));
+
+#if CONFIG_KB_PROBE_MODEL_ID
+        static const uint32_t candidates[] = {CONFIG_KB_KATANA_MODEL_ID, 0x00000050, 0x0000050C, 0x00000C05,
+                                              0x0000000C, 0x00000005, 0x00000033};
+        bool found = false;
+        s_probing = true;
+        for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]) && ble_central_is_ready(); i++) {
+            if (i > 0 && candidates[i] == candidates[0]) {
+                continue;
+            }
+            roland_model_t m = model_from_u32(candidates[i]);
+            ESP_LOGI(TAG, "probe: trying model ID %02X %02X %02X %02X", m.bytes[0], m.bytes[1], m.bytes[2],
+                     m.bytes[3]);
+            xSemaphoreTake(s_reply_sem, 0); /* clear a stale answer */
+            n = katana_build_editor_mode(buf, sizeof(buf), m, true);
+            ble_central_send(buf, n);
+            vTaskDelay(pdMS_TO_TICKS(200));
+            n = roland_build_rq1(buf, sizeof(buf), ROLAND_DEFAULT_DEVICE_ID, m, KATANA_ADDR_CHANNEL, 2);
+            ble_central_send(buf, n);
+            if (xSemaphoreTake(s_reply_sem, pdMS_TO_TICKS(1000)) == pdTRUE) {
+                s_model = m;
+                found = true;
+                ESP_LOGW(TAG, "probe: the amp answers to model ID %02X %02X %02X %02X  <-- set this as "
+                              "KB_KATANA_MODEL_ID (0x%08" PRIX32 ")",
+                         m.bytes[0], m.bytes[1], m.bytes[2], m.bytes[3], candidates[i]);
+                break;
+            }
+            ESP_LOGI(TAG, "probe: no answer");
+        }
+        s_probing = false;
+        if (!found) {
+            ESP_LOGW(TAG, "probe: no candidate answered. Turn a knob on the amp and look for "
+                          "'amp speaks Roland model ID' in this log.");
+        }
+#elif CONFIG_KB_EDITOR_MODE_ON_CONNECT
+        /* Editor mode makes the amp accept DT1/RQ1 and report knob changes. */
+        n = katana_build_editor_mode(buf, sizeof(buf), s_model, true);
+        ble_central_send(buf, n);
+#endif
+    }
+}
+
+static TaskHandle_t s_connect_task;
+
 static void on_ready(void *ctx)
 {
-    uint8_t buf[32];
-    size_t n = midi_build_identity_request(buf, sizeof(buf), 0x7F);
-    ble_central_send(buf, n);
-
-#if CONFIG_KB_EDITOR_MODE_ON_CONNECT
-    /* Editor mode makes the amp accept DT1/RQ1 and report knob changes. */
-    n = katana_build_editor_mode(buf, sizeof(buf), configured_model(), true);
-    ble_central_send(buf, n);
-#endif
     ESP_LOGI(TAG, "amp connected");
+    xTaskNotifyGive(s_connect_task);
 }
 
 static void on_lost(void *ctx)
@@ -173,7 +231,11 @@ void app_main(void)
     s_ble_to_din = xMessageBufferCreate(MSG_BUFFER_BYTES);
     configASSERT(s_din_to_ble && s_ble_to_din);
 
+    s_model = model_from_u32(CONFIG_KB_KATANA_MODEL_ID);
+    s_reply_sem = xSemaphoreCreateBinary();
     xTaskCreate(din_to_ble_task, "din2ble", 4096, NULL, 9, NULL);
+    xTaskCreate(connect_task, "connect", 4096, NULL, 8, &s_connect_task);
+
     xTaskCreate(ble_to_din_task, "ble2din", 4096, NULL, 9, NULL);
 
     ESP_ERROR_CHECK(din_midi_start(on_din_msg, NULL));
