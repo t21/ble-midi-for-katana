@@ -27,18 +27,28 @@ static const ble_uuid128_t MIDI_CHR_UUID =
     BLE_UUID128_INIT(0xf3, 0x6b, 0x10, 0x9d, 0x66, 0xf2, 0xa9, 0xa1,
                      0x12, 0x41, 0x68, 0x38, 0xdb, 0xe5, 0x72, 0x77);
 
+#define RECONNECT_DELAY_US (1000 * 1000)
+
 static ble_central_callbacks_t s_cbs;
 static uint8_t s_own_addr_type;
 static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
+static ble_addr_t s_peer_id;      /* identity address of the connected amp */
+static bool s_had_bond;           /* we had stored keys for this peer when we connected */
+static bool s_discovery_started;
+static bool s_subscribe_pending;  /* CCCD write refused until the link is encrypted */
+static int s_failures;            /* consecutive connections that never became ready */
 static uint16_t s_svc_start, s_svc_end;
 static uint16_t s_chr_val, s_cccd;
 static uint16_t s_mtu = 23;
 static volatile bool s_ready;
 static blemidi_decoder_t s_decoder;
 static SemaphoreHandle_t s_tx_lock;
+static esp_timer_handle_t s_rescan_timer;
 
 static int gap_event(struct ble_gap_event *event, void *arg);
 static void start_scan(void);
+static void start_discovery(uint16_t conn);
+static void write_cccd(uint16_t conn);
 
 bool ble_central_is_ready(void) { return s_ready; }
 
@@ -46,9 +56,40 @@ static void reset_link_state(void)
 {
     s_ready = false;
     s_conn = BLE_HS_CONN_HANDLE_NONE;
+    s_had_bond = false;
+    s_discovery_started = false;
+    s_subscribe_pending = false;
     s_svc_start = s_svc_end = s_chr_val = s_cccd = 0;
     s_mtu = 23;
     blemidi_decoder_reset(&s_decoder);
+}
+
+static const char *addr_str(const ble_addr_t *a, char *buf)
+{
+    const uint8_t *v = a->val;
+    sprintf(buf, "%02x:%02x:%02x:%02x:%02x:%02x (%s)", v[5], v[4], v[3], v[2], v[1], v[0],
+            a->type == BLE_ADDR_PUBLIC ? "public" : "random");
+    return buf;
+}
+
+static bool have_bond_with(const ble_addr_t *peer)
+{
+    struct ble_store_key_sec key = {.peer_addr = *peer};
+    struct ble_store_value_sec val;
+    return ble_store_read_peer_sec(&key, &val) == 0;
+}
+
+static void forget_peer(const char *why)
+{
+    char buf[40];
+    ESP_LOGW(TAG, "%s: deleting our stored pairing with %s, will pair again", why, addr_str(&s_peer_id, buf));
+    ble_store_util_delete_peer(&s_peer_id);
+}
+
+static void drop(uint16_t conn, const char *why)
+{
+    ESP_LOGE(TAG, "%s, disconnecting", why);
+    ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
 }
 
 /* ---------- sending ---------- */
@@ -96,20 +137,47 @@ esp_err_t ble_central_send(const uint8_t *msg, size_t len)
 
 /* ---------- GATT discovery and subscription ---------- */
 
+static bool link_encrypted(uint16_t conn)
+{
+    struct ble_gap_conn_desc d;
+    return ble_gap_conn_find(conn, &d) == 0 && d.sec_state.encrypted;
+}
+
 static int on_subscribed(uint16_t conn, const struct ble_gatt_error *error, struct ble_gatt_attr *attr,
                          void *arg)
 {
-    if (error->status != 0) {
-        ESP_LOGE(TAG, "enabling notifications failed: %d", error->status);
-        ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+    int st = error->status;
+    if ((st == BLE_HS_ATT_ERR(BLE_ATT_ERR_INSUFFICIENT_AUTHEN) || st == BLE_HS_ATT_ERR(BLE_ATT_ERR_INSUFFICIENT_ENC)) &&
+        !link_encrypted(conn)) {
+        /* Same as a phone: pair only when the amp asks for it. */
+        ESP_LOGI(TAG, "amp requires encryption for notifications, pairing now");
+        s_subscribe_pending = true;
+        if (ble_gap_security_initiate(conn) != 0) {
+            drop(conn, "could not start pairing");
+        }
+        return 0;
+    }
+    if (st != 0) {
+        ESP_LOGE(TAG, "enabling notifications failed: status %d (0x%x)", st, st);
+        drop(conn, "subscribe failed");
         return 0;
     }
     s_ready = true;
+    s_failures = 0;
     ESP_LOGI(TAG, "BLE-MIDI link ready (MTU %u)", s_mtu);
     if (s_cbs.on_ready) {
         s_cbs.on_ready(s_cbs.ctx);
     }
     return 0;
+}
+
+static void write_cccd(uint16_t conn)
+{
+    static const uint8_t notify_on[2] = {0x01, 0x00};
+    ESP_LOGI(TAG, "enabling notifications (CCCD handle %u)", s_cccd);
+    if (ble_gattc_write_flat(conn, s_cccd, notify_on, sizeof(notify_on), on_subscribed, NULL) != 0) {
+        drop(conn, "CCCD write could not start");
+    }
 }
 
 static int on_dsc(uint16_t conn, const struct ble_gatt_error *error, uint16_t chr_val_handle,
@@ -125,50 +193,78 @@ static int on_dsc(uint16_t conn, const struct ble_gatt_error *error, uint16_t ch
         if (!s_cccd) {
             s_cccd = s_chr_val + 1; /* usual layout */
         }
-        static const uint8_t notify_on[2] = {0x01, 0x00};
-        ble_gattc_write_flat(conn, s_cccd, notify_on, sizeof(notify_on), on_subscribed, NULL);
+        write_cccd(conn);
         return 0;
     }
-    ESP_LOGE(TAG, "descriptor discovery failed: %d", error->status);
-    ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+    ESP_LOGE(TAG, "descriptor discovery failed (status %d)", error->status);
+    drop(conn, "descriptor discovery failed");
     return 0;
 }
 
 static int on_chr(uint16_t conn, const struct ble_gatt_error *error, const struct ble_gatt_chr *chr, void *arg)
 {
     if (error->status == 0 && chr) {
-        s_chr_val = chr->val_handle;
+        char u[BLE_UUID_STR_LEN];
+        ESP_LOGI(TAG, "  characteristic %s handle %u props 0x%02x", ble_uuid_to_str(&chr->uuid.u, u),
+                 chr->val_handle, chr->properties);
+        if (ble_uuid_cmp(&chr->uuid.u, &MIDI_CHR_UUID.u) == 0) {
+            s_chr_val = chr->val_handle;
+        }
         return 0;
     }
     if (error->status == BLE_HS_EDONE && s_chr_val) {
         ble_gattc_disc_all_dscs(conn, s_chr_val, s_svc_end, on_dsc, NULL);
         return 0;
     }
-    ESP_LOGE(TAG, "MIDI characteristic not found (%d)", error->status);
-    ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+    ESP_LOGE(TAG, "MIDI characteristic not found (status %d)", error->status);
+    drop(conn, "no MIDI characteristic");
     return 0;
 }
 
 static int on_svc(uint16_t conn, const struct ble_gatt_error *error, const struct ble_gatt_svc *svc, void *arg)
 {
     if (error->status == 0 && svc) {
-        s_svc_start = svc->start_handle;
-        s_svc_end = svc->end_handle;
+        char u[BLE_UUID_STR_LEN];
+        ESP_LOGI(TAG, "service %s handles %u-%u", ble_uuid_to_str(&svc->uuid.u, u), svc->start_handle,
+                 svc->end_handle);
+        if (ble_uuid_cmp(&svc->uuid.u, &MIDI_SVC_UUID.u) == 0) {
+            s_svc_start = svc->start_handle;
+            s_svc_end = svc->end_handle;
+        }
         return 0;
     }
     if (error->status == BLE_HS_EDONE && s_svc_start) {
-        ble_gattc_disc_chrs_by_uuid(conn, s_svc_start, s_svc_end, &MIDI_CHR_UUID.u, on_chr, NULL);
-        return 0;
+        ble_gattc_disc_all_chrs(conn, s_svc_start, s_svc_end, on_chr, NULL);
+    } else if (error->status == BLE_HS_EDONE) {
+        drop(conn, "amp has no BLE-MIDI service");
+    } else {
+        ESP_LOGE(TAG, "service discovery failed (status %d)", error->status);
     }
-    ESP_LOGE(TAG, "BLE-MIDI service not found (%d)", error->status);
-    ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
     return 0;
+}
+
+static void start_discovery(uint16_t conn)
+{
+    if (s_discovery_started) {
+        return;
+    }
+    s_discovery_started = true;
+    ESP_LOGI(TAG, "discovering services");
+    if (ble_gattc_disc_all_svcs(conn, on_svc, NULL) != 0) {
+        drop(conn, "service discovery could not start");
+    }
 }
 
 static int on_mtu(uint16_t conn, const struct ble_gatt_error *error, uint16_t mtu, void *arg)
 {
     if (error->status == 0) {
         s_mtu = mtu;
+        ESP_LOGI(TAG, "MTU %u", mtu);
+    } else {
+        ESP_LOGW(TAG, "MTU exchange failed (status %d), staying at 23", error->status);
+    }
+    if (!s_had_bond) {
+        start_discovery(conn); /* not paired yet: discover first, pair when the amp asks */
     }
     return 0;
 }
@@ -198,6 +294,9 @@ static bool adv_matches(const struct ble_gap_disc_desc *disc)
 
 static void start_scan(void)
 {
+    if (s_conn != BLE_HS_CONN_HANDLE_NONE || ble_gap_disc_active() || ble_gap_conn_active()) {
+        return;
+    }
     struct ble_gap_disc_params p = {
         .passive = 0, /* active: the name is often only in the scan response */
         .filter_duplicates = 1,
@@ -210,50 +309,100 @@ static void start_scan(void)
     }
 }
 
+static void rescan_cb(void *arg)
+{
+    start_scan();
+}
+
+static void schedule_rescan(void)
+{
+    esp_timer_stop(s_rescan_timer);
+    esp_timer_start_once(s_rescan_timer, RECONNECT_DELAY_US);
+}
+
 /* ---------- GAP events ---------- */
+
+static void log_sec_state(uint16_t conn)
+{
+    struct ble_gap_conn_desc d;
+    if (ble_gap_conn_find(conn, &d) == 0) {
+        ESP_LOGI(TAG, "security: encrypted=%d authenticated=%d bonded=%d key_size=%d", d.sec_state.encrypted,
+                 d.sec_state.authenticated, d.sec_state.bonded, d.sec_state.key_size);
+    }
+}
 
 static int gap_event(struct ble_gap_event *event, void *arg)
 {
+    char buf[40];
+
     switch (event->type) {
     case BLE_GAP_EVENT_DISC:
         if (adv_matches(&event->disc)) {
-            ESP_LOGI(TAG, "found amp, connecting");
+            ESP_LOGI(TAG, "found amp %s, connecting", addr_str(&event->disc.addr, buf));
             ble_gap_disc_cancel();
-            int rc = ble_gap_connect(s_own_addr_type, &event->disc.addr, 30000, NULL, gap_event, NULL);
+            /* 15-30 ms interval, 4 s supervision timeout: a bit more slack than the defaults. */
+            const struct ble_gap_conn_params cp = {
+                .scan_itvl = 0x0010,
+                .scan_window = 0x0010,
+                .itvl_min = 12,
+                .itvl_max = 24,
+                .latency = 0,
+                .supervision_timeout = 400,
+                .min_ce_len = 0,
+                .max_ce_len = 0,
+            };
+            int rc = ble_gap_connect(s_own_addr_type, &event->disc.addr, 30000, &cp, gap_event, NULL);
             if (rc != 0) {
                 ESP_LOGE(TAG, "connect failed: %d", rc);
-                start_scan();
+                schedule_rescan();
             }
         }
         return 0;
 
     case BLE_GAP_EVENT_DISC_COMPLETE:
-        if (s_conn == BLE_HS_CONN_HANDLE_NONE) {
-            start_scan();
+        if (s_conn == BLE_HS_CONN_HANDLE_NONE && !ble_gap_conn_active()) {
+            schedule_rescan();
         }
         return 0;
 
-    case BLE_GAP_EVENT_CONNECT:
+    case BLE_GAP_EVENT_CONNECT: {
         if (event->connect.status != 0) {
             ESP_LOGW(TAG, "connection failed: %d", event->connect.status);
-            start_scan();
+            schedule_rescan();
             return 0;
         }
         s_conn = event->connect.conn_handle;
-        ESP_LOGI(TAG, "connected, starting encryption/pairing");
+        struct ble_gap_conn_desc d;
+        ble_gap_conn_find(s_conn, &d);
+        s_peer_id = d.peer_id_addr;
+        s_had_bond = have_bond_with(&s_peer_id);
+        ESP_LOGI(TAG, "connected (interval %u x 1.25 ms, timeout %u x 10 ms), %s", d.conn_itvl,
+                 d.supervision_timeout, s_had_bond ? "known amp, encrypting" : "not paired yet");
         ble_gattc_exchange_mtu(s_conn, on_mtu, NULL);
-        /* The amp rejects CCCD writes on an unencrypted link, so encrypt first. */
-        ble_gap_security_initiate(s_conn);
+        if (s_had_bond) {
+            ble_gap_security_initiate(s_conn); /* reconnect with the stored keys, like a phone does */
+        }
         return 0;
+    }
 
     case BLE_GAP_EVENT_ENC_CHANGE:
         if (event->enc_change.status != 0) {
-            ESP_LOGE(TAG, "encryption failed: %d (put the amp in pairing mode?)", event->enc_change.status);
-            ble_gap_terminate(event->enc_change.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+            ESP_LOGE(TAG, "encryption/pairing failed: status %d (0x%x)", event->enc_change.status,
+                     event->enc_change.status);
+            if (s_had_bond) {
+                forget_peer("stored keys rejected");
+            }
+            drop(event->enc_change.conn_handle, "no encryption");
             return 0;
         }
-        ESP_LOGI(TAG, "link encrypted, discovering BLE-MIDI service");
-        ble_gattc_disc_svc_by_uuid(s_conn, &MIDI_SVC_UUID.u, on_svc, NULL);
+        ESP_LOGI(TAG, "link encrypted");
+        log_sec_state(event->enc_change.conn_handle);
+        if (s_subscribe_pending && s_cccd) {
+            s_subscribe_pending = false;
+            write_cccd(event->enc_change.conn_handle);
+        } else {
+            start_discovery(event->enc_change.conn_handle);
+        }
         return 0;
 
     case BLE_GAP_EVENT_REPEAT_PAIRING: {
@@ -261,15 +410,16 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         struct ble_gap_conn_desc desc;
         ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc);
         ble_store_util_delete_peer(&desc.peer_id_addr);
+        ESP_LOGW(TAG, "amp asked to pair again, replacing old keys");
         return BLE_GAP_REPEAT_PAIRING_RETRY;
     }
 
     case BLE_GAP_EVENT_NOTIFY_RX:
         if (event->notify_rx.attr_handle == s_chr_val) {
-            uint8_t buf[512];
+            uint8_t data[512];
             uint16_t len = 0;
-            if (ble_hs_mbuf_to_flat(event->notify_rx.om, buf, sizeof(buf), &len) == 0) {
-                blemidi_decode_packet(&s_decoder, buf, len);
+            if (ble_hs_mbuf_to_flat(event->notify_rx.om, data, sizeof(data), &len) == 0) {
+                blemidi_decode_packet(&s_decoder, data, len);
             }
         }
         return 0;
@@ -278,14 +428,50 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         s_mtu = event->mtu.value;
         return 0;
 
-    case BLE_GAP_EVENT_DISCONNECT:
-        ESP_LOGW(TAG, "disconnected (reason 0x%x)", event->disconnect.reason);
+    case BLE_GAP_EVENT_CONN_UPDATE: {
+        struct ble_gap_conn_desc d;
+        if (event->conn_update.status == 0 && ble_gap_conn_find(event->conn_update.conn_handle, &d) == 0) {
+            ESP_LOGI(TAG, "connection parameters now: interval %u x 1.25 ms, latency %u, timeout %u x 10 ms",
+                     d.conn_itvl, d.conn_latency, d.supervision_timeout);
+        } else {
+            ESP_LOGW(TAG, "connection parameter update failed: %d", event->conn_update.status);
+        }
+        return 0;
+    }
+
+    case BLE_GAP_EVENT_L2CAP_UPDATE_REQ:
+    case BLE_GAP_EVENT_CONN_UPDATE_REQ:
+        ESP_LOGI(TAG, "amp requests interval %u-%u x 1.25 ms, latency %u, timeout %u x 10 ms",
+                 event->conn_update_req.peer_params->itvl_min, event->conn_update_req.peer_params->itvl_max,
+                 event->conn_update_req.peer_params->latency,
+                 event->conn_update_req.peer_params->supervision_timeout);
+        return 0; /* accept */
+
+    case BLE_GAP_EVENT_PHY_UPDATE_COMPLETE:
+        ESP_LOGI(TAG, "PHY update: status %d, tx %u, rx %u", event->phy_updated.status, event->phy_updated.tx_phy,
+                 event->phy_updated.rx_phy);
+        return 0;
+
+    case BLE_GAP_EVENT_DISCONNECT: {
+        int reason = event->disconnect.reason;
+        ESP_LOGW(TAG, "disconnected (reason 0x%x)", reason);
+        bool was_ready = s_ready;
+        if (reason == BLE_HS_HCI_ERR(BLE_ERR_CONN_TERM_MIC) && s_had_bond) {
+            forget_peer("amp rejected our stored keys (MIC failure)");
+        } else if (reason == BLE_HS_HCI_ERR(BLE_ERR_CONN_SPVN_TMO)) {
+            ESP_LOGW(TAG, "link lost (supervision timeout): amp out of range, busy, or it dropped us");
+        }
         reset_link_state();
+        if (!was_ready && ++s_failures >= 3) {
+            ESP_LOGW(TAG, "%d failed attempts in a row. Put the amp in Bluetooth pairing mode, and make sure no "
+                          "phone or computer is connected to it.", s_failures);
+        }
         if (s_cbs.on_lost) {
             s_cbs.on_lost(s_cbs.ctx);
         }
-        start_scan();
+        schedule_rescan();
         return 0;
+    }
 
     default:
         return 0;
@@ -298,6 +484,9 @@ static void on_sync(void)
 {
     ble_hs_util_ensure_addr(0);
     ble_hs_id_infer_auto(0, &s_own_addr_type);
+#if CONFIG_KB_BLE_FORCE_1M_PHY
+    ble_gap_set_prefered_default_le_phy(BLE_GAP_LE_PHY_1M_MASK, BLE_GAP_LE_PHY_1M_MASK);
+#endif
     start_scan();
 }
 
@@ -319,7 +508,13 @@ esp_err_t ble_central_start(const ble_central_callbacks_t *cbs)
     blemidi_decoder_init(&s_decoder, cbs->on_msg, cbs->ctx);
     reset_link_state();
 
-    esp_err_t err = nimble_port_init();
+    const esp_timer_create_args_t targs = {.callback = rescan_cb, .name = "ble_rescan"};
+    esp_err_t err = esp_timer_create(&targs, &s_rescan_timer);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    err = nimble_port_init();
     if (err != ESP_OK) {
         return err;
     }
@@ -327,11 +522,11 @@ esp_err_t ble_central_start(const ble_central_callbacks_t *cbs)
     ble_hs_cfg.reset_cb = on_reset;
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
 
-    /* "Just Works" pairing with bonding, like a phone running BOSS TONE STUDIO. */
+    /* "Just Works" pairing, like a phone running BOSS TONE STUDIO. */
     ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
-    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_bonding = CONFIG_KB_BLE_BONDING ? 1 : 0;
     ble_hs_cfg.sm_mitm = 0;
-    ble_hs_cfg.sm_sc = 1; /* falls back to legacy pairing if the amp lacks Secure Connections */
+    ble_hs_cfg.sm_sc = CONFIG_KB_BLE_SECURE_CONNECTIONS ? 1 : 0;
     ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
 

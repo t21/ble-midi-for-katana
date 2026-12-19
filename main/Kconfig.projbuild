@@ -40,6 +40,26 @@ menu "Katana BLE MIDI bridge"
             The KATANA-AIR is known to work with 20-byte writes (default MTU).
             Raise it only after testing with your amp.
 
+    config KB_BLE_BONDING
+        bool "Bond with the amp (store pairing keys)"
+        default y
+        help
+            With bonding, the bridge reconnects without pairing again. If the amp
+            keeps rejecting stored keys, turn this off to pair fresh every time.
+
+    config KB_BLE_SECURE_CONNECTIONS
+        bool "Allow LE Secure Connections pairing"
+        default y
+        help
+            Turn off to force legacy pairing, if the amp has trouble with Secure Connections.
+
+    config KB_BLE_FORCE_1M_PHY
+        bool "Stay on the 1M PHY"
+        default y
+        help
+            Avoids a switch to the 2M PHY, which some peripherals handle badly.
+            MIDI needs nowhere near the extra bandwidth.
+
     config KB_DIN_UART_NUM
         int "UART for 5-pin DIN"
         default 1
