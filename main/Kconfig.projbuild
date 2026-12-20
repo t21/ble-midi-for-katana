@@ -117,6 +117,14 @@ menu "Katana BLE MIDI bridge"
         help
             The Waveshare ESP32-C6-DEV-KIT-N8 and the Espressif C6 DevKits use GPIO8.
 
+    config KB_STATUS_LED_RGB_ORDER
+        bool "The LED takes red first (RGB) instead of green first (GRB)"
+        depends on KB_STATUS_LED
+        default y
+        help
+            The N8's LED showed red where green was sent, so it takes RGB order.
+            Turn this off for a standard WS2812 (GRB).
+
     config KB_DIN_UART_NUM
         int "UART for 5-pin DIN"
         default 1

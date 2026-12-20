@@ -21,7 +21,11 @@ static volatile TickType_t s_error_until;
 
 static void show(uint8_t r, uint8_t g, uint8_t b)
 {
-    uint8_t grb[3] = {g, r, b};
+#if CONFIG_KB_STATUS_LED_RGB_ORDER
+    uint8_t grb[3] = {r, g, b}; /* this LED takes red first */
+#else
+    uint8_t grb[3] = {g, r, b}; /* WS2812 standard: green first */
+#endif
     const rmt_transmit_config_t tx = {.loop_count = 0};
     if (rmt_transmit(s_chan, s_enc, grb, sizeof(grb), &tx) == ESP_OK) {
         rmt_tx_wait_all_done(s_chan, 100);
