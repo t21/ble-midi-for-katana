@@ -1,5 +1,5 @@
 """Pedals + bridge mapping + transport: one pedalboard, driven by a UI loop calling tick()."""
-from .ccmap import BY_CC, CHANNELS, Mapper, scale_in
+from .ccmap import BY_CC, CHANNELS, Mapper, scale_in, show
 
 
 def fmt(msg):
@@ -40,7 +40,7 @@ class Board:
         if knob.options or knob.wide:
             return knob.describe()
         row = BY_CC.get(knob.cc)
-        return str(scale_in(row, knob.pos)) if row else str(knob.pos)
+        return show(row, scale_in(row, knob.pos)) if row else str(knob.pos)
 
     def amp_units_of(self, knob):
         a = knob.amp_value()
@@ -51,7 +51,7 @@ class Board:
         if knob.wide:
             return str(a)
         row = BY_CC.get(knob.cc)
-        return str(scale_in(row, a)) if row else str(a)
+        return show(row, scale_in(row, a)) if row else str(a)
 
     def _from_amp(self, ev):
         msgs, reread = self.mapper.from_amp(ev)

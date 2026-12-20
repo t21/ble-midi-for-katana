@@ -7,7 +7,7 @@ Examples (from the repository root):
   .venv/bin/python tools/pedals/run_pedals.py --via peer --port $PEER all         # through the C6-Zero
   .venv/bin/python tools/pedals/run_pedals.py --via sim --text amp                # no window, type commands
 
-Pedals: amp, channel, boost, delay, reverb, modfx, or all.
+Pedals: amp, channel, boost, delay, reverb, eq, gate, solo, volume, modfx, or all.
 """
 import argparse
 import sys
@@ -22,7 +22,7 @@ from pedalsim.transports import open_transport  # noqa: E402
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("pedals", nargs="+", help="amp channel boost delay reverb modfx, or all")
+    ap.add_argument("pedals", nargs="+", help="amp channel boost delay reverb eq gate solo volume modfx, or all")
     ap.add_argument("--via", choices=["sim", "console", "peer", "midi"], default="sim",
                     help="sim: no hardware; console: N8 serial console; peer: C6-Zero; midi: USB-MIDI interface")
     ap.add_argument("--port", help="serial port (console, peer) or part of the MIDI port name (midi)")

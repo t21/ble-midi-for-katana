@@ -88,7 +88,7 @@ The bridge has a serial command line for reading and writing any amp parameter b
 
 ## Prototype pedals on the Mac
 
-Every planned pedal (amp, channel switcher, boost, delay with tap tempo, reverb, MOD/FX) runs as a Python
+Every planned pedal (amp, channel switcher, boost, delay with tap tempo, reverb, EQ, noise gate, solo, volume, MOD/FX) runs as a Python
 window that plays the amp through the bridge, before any pedal hardware exists: `make pedals`. See
 [docs/pedal-prototypes.md](docs/pedal-prototypes.md).
 

@@ -1,4 +1,4 @@
-"""The six pedals of the Pedal plan, as tables. A pedal is knobs, switches and the CCs they send.
+"""The pedals of the Pedal plan, as tables. A pedal is knobs, switches and the CCs they send.
 
 Key bindings (in the window): each pedal's footswitches have a key, shown on the switch.
 """
@@ -77,4 +77,32 @@ def modfx():
     ], "The knobs edit the block chosen with Edit.")
 
 
-ALL = {"amp": amp, "channel": channel, "boost": boost, "delay": delay, "reverb": reverb, "modfx": modfx}
+def eq():
+    return Pedal("eq", "EQ", [
+        Knob("Low", 113), Knob("Low-mid", 114), Knob("High-mid", 115), Knob("High", 116), Knob("Level", 117),
+        Footswitch("On", 112, key="q"),
+    ], "The amp's 4-band EQ, only in BOSS TONE STUDIO. Centre = 0 dB.")
+
+
+def gate():
+    return Pedal("gate", "Noise gate", [
+        Knob("Threshold", 119), Knob("Release", 9),
+        Footswitch("On", 118, key="g"),
+    ])
+
+
+def solo():
+    return Pedal("solo", "Solo / lead", [
+        Knob("Solo level", 90),
+        Footswitch("Solo", 3, key="s"),
+        Footswitch("Bright", 63, key="t"),
+    ], "Solo is the booster's solo boost: a level jump for leads. Bright is the amp's bright switch.")
+
+
+def volume():
+    return Pedal("volume", "Volume (expression)", [Knob("Volume", 7)],
+                 "A treadle for the channel volume.")
+
+
+ALL = {"amp": amp, "channel": channel, "boost": boost, "delay": delay, "reverb": reverb, "eq": eq, "gate": gate,
+       "solo": solo, "volume": volume, "modfx": modfx}

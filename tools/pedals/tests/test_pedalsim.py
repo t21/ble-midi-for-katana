@@ -177,3 +177,24 @@ def test_board_against_simulated_amp():
     b.output(pedals[3].controls[1].move(127, 12))  # crosses any value: picked up
     t = sim.store[4]["fx1_fx_type"]
     assert sim.writes[-1] == (ccmap.per_type_name("fx1", 0, t), 100)
+
+
+def test_eq_shows_db_and_every_pedal_builds():
+    row = ccmap.BY_CC[113]
+    assert ccmap.show(row, 20) == "+0 dB" and ccmap.show(row, 26) == "+6 dB" and ccmap.show(row, 14) == "-6 dB"
+    pedals = [f() for f in P.ALL.values()]
+    keys = [c.key for p in pedals for c in p.controls if getattr(c, "key", None)]
+    assert len(keys) == len(set(keys)), "two switches on one key"
+    sim = SimTransport(log=lambda *_: None)
+    b = Board(pedals, sim)
+    for i in range(3):
+        b.tick(i)
+    eq = next(p for p in pedals if p.name == "eq")
+    low = eq.controls[0]
+    assert b.amp_units_of(low).endswith("dB")
+    b.output(low.move(127, 5))
+    b.output(low.move(64, 6))
+    assert sim.writes[-1] == ("eq_low_gain", 20)  # centre of the knob = 0 dB
+    gate = next(p for p in pedals if p.name == "gate")
+    b.output(gate.controls[2].press())
+    assert sim.writes[-1][0] == "ns1_on_off"

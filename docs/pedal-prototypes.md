@@ -1,6 +1,6 @@
 # Prototype pedals on the Mac
 
-Before building pedal hardware, every pedal from the Pedal plan runs as a Python program on the Mac:
+Before building pedal hardware, every pedal from the Pedal plan, plus EQ, noise gate, solo and volume, runs as a Python program on the Mac:
 a window with sliders for the pots and buttons (with LEDs) for the footswitches. The program behaves
 the way the pedal firmware will: knobs send MIDI CC with pickup and a rate limit, switches send CC or
 Program Change, and LEDs follow what the amp reports. Everything you learn here goes straight into
@@ -23,9 +23,18 @@ firmware will do later. Until then it runs in Python, so the bridge needs no new
 | `boost` | Type (22), Drive, Tone, Bottom, Level | On (b) |
 | `delay` | Type (11), Time 1-2000 ms, Feedback, Level | On (d), Tap tempo (space bar) |
 | `reverb` | Type (7), Time, Level | On (r) |
+| `eq` | Low, Low-mid, High-mid, High, Level (centre = 0 dB) | On (q) |
+| `gate` | Threshold, Release | On (g) |
+| `solo` | Solo level | Solo (s), Bright (t) |
+| `volume` | Volume, as a treadle would send it (CC 7) | none |
 | `modfx` | Type, Rate, Depth, Level, for MOD or FX | Edit MOD/FX (e), MOD on (m), FX on (f) |
 
-`all` opens all six side by side. Click into the window before using the keys.
+`all` opens all ten side by side.
+
+EQ, noise gate, booster solo and bright are only in BOSS TONE STUDIO, not on the amp's panel. The sweep
+of 2026-12-20 shows the amp accepts all of them. Not added on purpose: the blocks the Katana map lists but
+the amp lacks (a separate compressor, chorus, pedal wah, second noise gate and foot volume). The amp
+refuses their on/off switch. A compressor is a MOD/FX type instead. Click into the window before using the keys.
 
 A knob label in red means the knob is not picked up: the amp has a different value (after a channel
 change, or after you turned the amp's own knob). Turn the slider past the amp's value, shown on the
