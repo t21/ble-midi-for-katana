@@ -69,7 +69,10 @@ def assert_resumed(b, since, timeout=RESUME_TIMEOUT, expect_reason=None):
     done = b.wait_ready(m, timeout)
     took = time.monotonic() - t0
     events = b.events(since)
-    assert done is not None, f"the link did not come back within {timeout} s:\n" + explain(events)
+    assert done is not None, (
+        f"the link did not come back within {timeout} s. If the amp's Bluetooth light is steady blue, "
+        "another device (iPad/iPhone) took the connection:\n" + explain(events)
+    )
     # Give the LED its 3 s of red, so the step to green is logged too.
     time.sleep(max(0.0, ERROR_S + 0.5 - took))
     events = b.events(since)

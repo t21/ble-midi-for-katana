@@ -27,8 +27,10 @@ Red lasts 3 s and hides blue meanwhile, so after a quick reconnect the log shows
    make build
    make flash-bridge PORT=/dev/cu.usbmodem5ABA0081091
    ```
-2. Close every serial monitor on the N8, and close BOSS TONE STUDIO on your phone and tablet
-   (or switch their Bluetooth off). The amp accepts only one Bluetooth MIDI connection.
+2. Close every serial monitor on the N8, and switch Bluetooth off on your phone and tablet.
+   The amp accepts only one Bluetooth MIDI connection, and an iPad or iPhone that has used
+   BOSS TONE STUDIO takes it back by itself whenever the N8 lets go, even for 2 seconds.
+   If the N8 cannot find the amp and the amp's Bluetooth light is steady blue, another device holds it.
 3. Switch the amp on, close to the N8, with MASTER low.
 
 ## Run the automatic tests (about 3 to 8 minutes)
