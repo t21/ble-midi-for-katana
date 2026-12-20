@@ -393,10 +393,12 @@ static void test_katana_params_table(void)
             CHECK(katana_param_at(p->block, (uint8_t)(p->offset + k)) == p);
         }
     }
-    CHECK(strcmp(katana_param_at(0x00, 0x52)->name, "amp.gain") == 0);
-    CHECK(strcmp(katana_param_at(0x06, 0x18)->name, "reverb.level") == 0);
-    CHECK(strcmp(katana_param_at(0x05, 0x63)->name, "delay.time_ms") == 0); /* second byte */
-    CHECK(katana_param_at(0x00, 0x00) == NULL);
+    CHECK(strcmp(katana_param_at(0x00, 0x52)->name, "preamp_a_gain") == 0);
+    CHECK(strcmp(katana_param_at(0x06, 0x18)->name, "reverb_effect_level") == 0);
+    CHECK(strcmp(katana_param_at(0x05, 0x63)->name, "delay_delay_time") == 0); /* second byte */
+    CHECK(katana_param_at(0x0B, 0x00) == NULL);
+    CHECK(katana_param_find("preamp_a_presence") == katana_param_at(0x00, 0x57));
+    CHECK(katana_param_find("no_such_param") == NULL);
 }
 
 static void test_katana_patch_from_amp(void)

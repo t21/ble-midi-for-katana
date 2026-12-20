@@ -1,9 +1,10 @@
 /*
- * KATANA-AIR patch parameters: names and addresses in the active patch (60 00 <block> <offset>).
+ * KATANA patch parameters: names and addresses in the active patch (60 00 <block> <offset>).
  *
- * Source: the original KATANA-AIR map in BeFeast/katana-air-studio (crates/katana-air-ble/src/params.rs).
- * Confirmed on a KATANA-AIR EX so far: preamp.gain (00 52), reverb.level (06 18).
- * The rest is being checked against the AIR EX (pedal plan, step 1).
+ * The table (katana_params.c) is generated from the community Katana map in
+ * docs/data/katana-tsl-map-1.0.0.csv (katana-dev/docs, CC-BY-SA-4.0); names are the ones
+ * BOSS TONE STUDIO uses in liveset files. Confirmed on a KATANA-AIR EX so far:
+ * preamp_a_gain (00 52), reverb_effect_level (06 18).
  */
 #pragma once
 
@@ -26,7 +27,11 @@ typedef struct {
     uint8_t block;  /* third address byte */
     uint8_t offset; /* fourth address byte */
     uint8_t size;   /* 1, or 2 for 14-bit values sent MSB first, 7 bits per byte */
+    bool mk1;       /* supported by the original Katana MkI, per the community map */
 } katana_param_t;
+
+/* Parameter by exact name, or NULL. */
+const katana_param_t *katana_param_find(const char *name);
 
 extern const katana_param_t katana_params[];
 extern const size_t katana_param_count;

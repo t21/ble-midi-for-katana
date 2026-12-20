@@ -71,6 +71,11 @@ KB_SERIAL=/dev/cu.usbmodemXXXX pytest tools/hil -v
 
 The Zero's USB port carries only raw MIDI bytes; its log goes to UART0 (GPIO16/17).
 
+## Trying parameters
+
+The bridge has a serial command line for reading and writing any amp parameter by name: see
+[docs/parameter-console.md](docs/parameter-console.md).
+
 ## Protocol notes and credits
 
 The KATANA-AIR details come from community reverse engineering, not from BOSS documentation:

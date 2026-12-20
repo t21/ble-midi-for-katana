@@ -12,6 +12,8 @@
 #include <string.h>
 
 #include "ble_central.h"
+#include "bridge.h"
+#include "console.h"
 #include "din_midi.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -217,15 +219,8 @@ static void read_patch(void)
 
     char name[17];
     katana_patch_name(&s_patch, name);
-    ESP_LOGI(TAG, "patch \"%s\": %d of %d blocks received", name, KATANA_PATCH_BLOCKS - missing, KATANA_PATCH_BLOCKS);
-    for (size_t i = 0; i < katana_param_count; i++) {
-        const katana_param_t *p = &katana_params[i];
-        ESP_LOGI(TAG, "patch: %-20s = %4d   (60 00 %02X %02X)", p->name, katana_patch_value(&s_patch, p), p->block,
-                 p->offset);
-        if ((i & 7) == 7) {
-            vTaskDelay(1); /* keep the console from starving other tasks */
-        }
-    }
+    ESP_LOGI(TAG, "patch \"%s\": %d of %d blocks received. Type 'list <text>' to see values.", name,
+             KATANA_PATCH_BLOCKS - missing, KATANA_PATCH_BLOCKS);
 }
 #endif
 
@@ -260,6 +255,21 @@ static void connect_task(void *arg)
         read_patch();
 #endif
     }
+}
+
+roland_model_t bridge_model(void)
+{
+    return s_model;
+}
+
+katana_patch_t *bridge_patch(void)
+{
+    return &s_patch;
+}
+
+void bridge_reread_patch(void)
+{
+    xTaskNotify(s_connect_task, NOTIFY_REREAD, eSetBits);
 }
 
 static void on_ready(void *ctx)
@@ -301,4 +311,5 @@ void app_main(void)
         .on_lost = on_lost,
     };
     ESP_ERROR_CHECK(ble_central_start(&cbs));
+    ESP_ERROR_CHECK(console_start());
 }

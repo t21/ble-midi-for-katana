@@ -10,6 +10,7 @@ add_executable(midi_core_tests
     ${CORE}/src/blemidi.c
     ${CORE}/src/roland_sysex.c
     ${CORE}/src/katana_params.c
+    ${CORE}/src/katana_patch.c
 )
 target_include_directories(midi_core_tests PRIVATE ${CORE}/include)
 target_compile_options(midi_core_tests PRIVATE -Wall -Wextra -Werror -fsanitize=address,undefined)
