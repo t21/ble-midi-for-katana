@@ -330,13 +330,13 @@ static void test_roland_rq1_and_parse(void)
     CHECK_BYTES(&out[12], 4, 0x00, 0x00, 0x13, 0x00);
 
     roland_msg_t m;
-    CHECK(roland_parse(out, n, &m));
+    CHECK(roland_parse(out, n, 4, &m));
     CHECK(m.command == ROLAND_CMD_RQ1);
-    CHECK(memcmp(m.model.bytes, KATANA_AIR_MODEL.bytes, 4) == 0);
+    CHECK(m.model.len == 4 && memcmp(m.model.bytes, KATANA_AIR_MODEL.bytes, 4) == 0);
     CHECK(m.data_len == 4);
 
     out[n - 2] ^= 0x01; /* corrupt checksum */
-    CHECK(!roland_parse(out, n, &m));
+    CHECK(!roland_parse(out, n, 4, &m));
 }
 
 static void test_roland_select_channel(void)
@@ -344,7 +344,7 @@ static void test_roland_select_channel(void)
     uint8_t out[32];
     size_t n = katana_build_select_channel(out, sizeof(out), KATANA_AIR_MODEL, 4); /* B1 */
     roland_msg_t m;
-    CHECK(roland_parse(out, n, &m));
+    CHECK(roland_parse(out, n, 4, &m));
     CHECK(m.command == ROLAND_CMD_DT1);
     CHECK(m.data_len == 2 && m.data[0] == 0x00 && m.data[1] == 0x04);
     CHECK(katana_build_select_channel(out, sizeof(out), KATANA_AIR_MODEL, 7) == 0);
@@ -356,6 +356,28 @@ static void test_roland_rejects_8bit(void)
     const uint8_t bad = 0x80;
     CHECK(roland_build_dt1(out, sizeof(out), 0, KATANA_AIR_MODEL, KATANA_ADDR_AMP_TYPE, &bad, 1) == 0);
     CHECK(roland_build_dt1(out, 4, 0, KATANA_AIR_MODEL, KATANA_ADDR_AMP_TYPE, NULL, 0) == 0);
+}
+
+/* Frames copied from a BOSS TONE STUDIO <-> KATANA-AIR EX Bluetooth capture. */
+static void test_roland_air_ex_captured_frames(void)
+{
+    uint8_t out[32];
+    size_t n = katana_build_editor_mode(out, sizeof(out), KATANA_AIR_EX_MODEL, true);
+    CHECK_BYTES(out, n, 0xF0, 0x41, 0x00, 0x01, 0x05, 0x0C, 0x12, 0x7F, 0x00, 0x00, 0x01, 0x01, 0x7F, 0xF7);
+
+    n = roland_build_rq1(out, sizeof(out), 0x00, KATANA_AIR_EX_MODEL, KATANA_ADDR_CHANNEL, 2);
+    CHECK_BYTES(out, n, 0xF0, 0x41, 0x00, 0x01, 0x05, 0x0C, 0x11, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,
+                0x7D, 0xF7);
+
+    /* The amp reports a physical knob turn: DT1 60 00 00 52 = 0x3B */
+    const uint8_t knob[] = {0xF0, 0x41, 0x00, 0x01, 0x05, 0x0C, 0x12, 0x60, 0x00, 0x00, 0x52, 0x3B, 0x13, 0xF7};
+    roland_msg_t m;
+    CHECK(roland_parse(knob, sizeof(knob), 3, &m));
+    CHECK(m.device_id == 0x00 && m.command == ROLAND_CMD_DT1);
+    CHECK(m.model.len == 3 && memcmp(m.model.bytes, KATANA_AIR_EX_MODEL.bytes, 3) == 0);
+    CHECK_BYTES(m.addr.bytes, 4, 0x60, 0x00, 0x00, 0x52);
+    CHECK(m.data_len == 1 && m.data[0] == 0x3B);
+    CHECK(!roland_parse(knob, sizeof(knob), 4, &m)); /* wrong model length fails the checksum */
 }
 
 static void test_roland_addr_add(void)
@@ -402,6 +424,7 @@ int main(void)
     test_roland_rq1_and_parse();
     test_roland_select_channel();
     test_roland_rejects_8bit();
+    test_roland_air_ex_captured_frames();
     test_roland_addr_add();
     test_identity_request();
 

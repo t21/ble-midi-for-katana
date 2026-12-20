@@ -18,7 +18,7 @@
 | Editor mode | DT1 `7F 00 00 01` = `01`; needed before parameter writes/notifications | Verified on original AIR |
 | Channel select | DT1 `00 01 00 00` = `00 <0..6>` (Panel, A1-A3, B1-B3) | Verified on original AIR |
 | Active patch | `60 00 xx xx`, 19 blocks x 128 bytes; amp type at `60 00 00 51` | Verified on original AIR |
-| **AIR EX** | Same app family and likely same scheme, **model ID unconfirmed** | Open: the bridge logs the Identity Reply at first connect |
+| **AIR EX** | Header `F0 41 00 01 05 0C <cmd> ...` (device 00, 3-byte model `01 05 0C`), same addresses. Physical knobs send DT1 `60 00 xx xx` while editor mode is on (gain = `60 00 00 52`) | Confirmed 2026-12-20 from a BOSS TONE STUDIO capture on Thomas's AIR EX |
 
 ## Platform: ESP32-C6 with ESP-IDF + NimBLE
 

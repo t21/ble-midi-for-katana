@@ -81,8 +81,6 @@ static void din_to_ble_task(void *arg)
 
 /* ---- BLE -> DIN ---- */
 
-static SemaphoreHandle_t s_reply_sem;
-static volatile bool s_probing;
 static roland_model_t s_model; /* model ID used for bridge-generated SysEx */
 
 static void log_hex_info(const char *prefix, const uint8_t *msg, size_t len)
@@ -102,19 +100,21 @@ static void handle_amp_sysex(const uint8_t *msg, size_t len)
         log_hex_info("Identity reply", msg, len);
         return;
     }
-    /* Roland exclusive: log the model ID the amp itself uses, whenever it changes. */
-    static uint8_t last_model[4];
-    log_hex_info("amp SysEx", msg, len);
     roland_msg_t r;
-    if (s_probing && roland_parse(msg, len, &r)) {
-        xSemaphoreGive(s_reply_sem); /* any Roland reply counts as an answer */
+    if (!roland_parse(msg, len, s_model.len, &r) || memcmp(r.model.bytes, s_model.bytes, s_model.len) != 0) {
+        log_hex_info("amp SysEx (not for our model ID)", msg, len);
+        return;
     }
-    if (roland_parse(msg, len, &r) && memcmp(last_model, r.model.bytes, 4) != 0) {
-        memcpy(last_model, r.model.bytes, 4);
-        ESP_LOGI(TAG, "amp speaks Roland model ID %02X %02X %02X %02X (cmd %02X, addr %02X %02X %02X %02X)",
-                 r.model.bytes[0], r.model.bytes[1], r.model.bytes[2], r.model.bytes[3], r.command, r.addr.bytes[0],
-                 r.addr.bytes[1], r.addr.bytes[2], r.addr.bytes[3]);
+    char data[3 * 8 + 4];
+    size_t n = 0;
+    for (size_t i = 0; i < r.data_len && i < 8; i++) {
+        n += (size_t)snprintf(&data[n], sizeof(data) - n, "%02X ", r.data[i]);
     }
+    if (r.data_len > 8) {
+        snprintf(&data[n], sizeof(data) - n, "...");
+    }
+    ESP_LOGI(TAG, "amp %s %02X %02X %02X %02X = %s(%u bytes)", r.command == ROLAND_CMD_DT1 ? "DT1" : "cmd",
+             r.addr.bytes[0], r.addr.bytes[1], r.addr.bytes[2], r.addr.bytes[3], data, (unsigned)r.data_len);
 }
 
 static void on_ble_msg(const uint8_t *msg, size_t len, void *ctx)
@@ -144,16 +144,19 @@ static void ble_to_din_task(void *arg)
 
 /* ---- link events ---- */
 
-static roland_model_t model_from_u32(uint32_t m)
+static roland_model_t model_from_config(void)
 {
-    roland_model_t model = {{(m >> 24) & 0x7F, (m >> 16) & 0x7F, (m >> 8) & 0x7F, m & 0x7F}};
+    const uint32_t m = CONFIG_KB_KATANA_MODEL_ID;
+    roland_model_t model = {.len = CONFIG_KB_KATANA_MODEL_ID_LEN};
+    for (uint8_t i = 0; i < model.len; i++) {
+        model.bytes[i] = (m >> (8 * (model.len - 1 - i))) & 0x7F;
+    }
     return model;
 }
 
 /*
- * Runs on every connect: identity request, then editor mode. With KB_PROBE_MODEL_ID it first
- * finds which Roland model ID the amp answers to (editor mode + RQ1 of the current channel
- * for each candidate) and keeps using that one.
+ * Runs on every connect, in the order BOSS TONE STUDIO uses: identity request, editor mode
+ * on (the amp then reports knob changes as DT1), then a read of the current channel.
  */
 static void connect_task(void *arg)
 {
@@ -164,49 +167,12 @@ static void connect_task(void *arg)
         size_t n = midi_build_identity_request(buf, sizeof(buf), 0x7F);
         ble_central_send(buf, n);
         vTaskDelay(pdMS_TO_TICKS(300));
-
-#if CONFIG_KB_PROBE_MODEL_ID
-        static const uint32_t candidates[] = {CONFIG_KB_KATANA_MODEL_ID, 0x00000050, 0x0000050C, 0x00000C05,
-                                              0x0000000C, 0x00000005, 0x00000033};
-        static const uint8_t devices[] = {0x00, 0x10, 0x7F};
-        bool found = false;
-        s_probing = true;
-        for (size_t d = 0; d < sizeof(devices) && !found; d++) {
-            for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]) && ble_central_is_ready(); i++) {
-                if (i > 0 && candidates[i] == candidates[0]) {
-                    continue;
-                }
-                roland_model_t m = model_from_u32(candidates[i]);
-                ESP_LOGI(TAG, "probe: device ID %02X, model ID %02X %02X %02X %02X", devices[d], m.bytes[0],
-                         m.bytes[1], m.bytes[2], m.bytes[3]);
-                xSemaphoreTake(s_reply_sem, 0); /* clear a stale answer */
-                uint8_t on = 0x01;
-                n = roland_build_dt1(buf, sizeof(buf), devices[d], m, KATANA_ADDR_EDITOR_MODE, &on, 1);
-                ble_central_send(buf, n);
-                vTaskDelay(pdMS_TO_TICKS(200));
-                n = roland_build_rq1(buf, sizeof(buf), devices[d], m, KATANA_ADDR_CHANNEL, 2);
-                ble_central_send(buf, n);
-                if (xSemaphoreTake(s_reply_sem, pdMS_TO_TICKS(1000)) == pdTRUE) {
-                    s_model = m;
-                    found = true;
-                    ESP_LOGW(TAG,
-                             "probe: the amp answers to device ID %02X, model ID %02X %02X %02X %02X  <-- set "
-                             "KB_KATANA_MODEL_ID to 0x%08" PRIX32,
-                             devices[d], m.bytes[0], m.bytes[1], m.bytes[2], m.bytes[3], candidates[i]);
-                    break;
-                }
-                ESP_LOGI(TAG, "probe: no answer");
-            }
-        }
-        s_probing = false;
-        if (!found) {
-            ESP_LOGW(TAG, "probe: no candidate answered. Turn a knob on the amp and look for "
-                          "'amp speaks Roland model ID' in this log.");
-        }
-#elif CONFIG_KB_EDITOR_MODE_ON_CONNECT
-        /* Editor mode makes the amp accept DT1/RQ1 and report knob changes. */
+#if CONFIG_KB_EDITOR_MODE_ON_CONNECT
         n = katana_build_editor_mode(buf, sizeof(buf), s_model, true);
         ble_central_send(buf, n);
+        vTaskDelay(pdMS_TO_TICKS(100));
+        n = roland_build_rq1(buf, sizeof(buf), ROLAND_DEFAULT_DEVICE_ID, s_model, KATANA_ADDR_CHANNEL, 2);
+        ble_central_send(buf, n); /* answer: DT1 00 01 00 00 = 00 <channel> */
 #endif
     }
 }
@@ -237,8 +203,7 @@ void app_main(void)
     s_ble_to_din = xMessageBufferCreate(MSG_BUFFER_BYTES);
     configASSERT(s_din_to_ble && s_ble_to_din);
 
-    s_model = model_from_u32(CONFIG_KB_KATANA_MODEL_ID);
-    s_reply_sem = xSemaphoreCreateBinary();
+    s_model = model_from_config();
     xTaskCreate(din_to_ble_task, "din2ble", 4096, NULL, 9, NULL);
     xTaskCreate(connect_task, "connect", 4096, NULL, 8, &s_connect_task);
 

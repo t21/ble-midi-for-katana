@@ -78,4 +78,6 @@ The KATANA-AIR details come from community reverse engineering, not from BOSS do
 address map), [Shiina-Tak1/katana-air-win-host](https://github.com/Shiina-Tak1/katana-air-win-host)
 (BLE transport, encryption requirement, timestamp-before-F7 quirk) and
 [s4mdf0o1/TuxKatana](https://github.com/s4mdf0o1/TuxKatana) (Katana MkII SysEx format).
-The AIR EX may use a different model ID; check the Identity Reply and set it in menuconfig.
+The KATANA-AIR EX uses the same addresses but a 3-byte model ID, `F0 41 00 01 05 0C ...`, taken from a
+Bluetooth capture of BOSS TONE STUDIO (see `docs/plan.md`). That is the default; set
+`KB_KATANA_MODEL_ID`/`KB_KATANA_MODEL_ID_LEN` to `0x50`/`4` in menuconfig for an original AIR.

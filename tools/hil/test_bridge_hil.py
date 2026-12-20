@@ -14,7 +14,7 @@ from midi_transport import MidiParser, open_transport, wait_sysex
 
 SERIAL = os.environ.get("KB_SERIAL")
 PORT = os.environ.get("KB_MIDI_PORT")
-MODEL = tuple(bytes.fromhex(os.environ.get("KB_MODEL", "00000050")))
+MODEL = tuple(bytes.fromhex(os.environ.get("KB_MODEL", "01050C")))
 needs_rig = pytest.mark.skipif(not (SERIAL or PORT), reason="set KB_SERIAL or KB_MIDI_PORT")
 
 
@@ -53,7 +53,7 @@ def test_read_current_channel(t):
     drain(t)
     t.send_sysex(ks.rq1(ks.ADDR_CHANNEL, 2, MODEL))
     r = wait_sysex(t, 3, lambda d: d[:1] == [ks.ROLAND], echo=None)
-    p = ks.parse(r) if r else None
+    p = ks.parse(r, len(MODEL)) if r else None
     assert p and p["command"] == ks.DT1 and p["addr"] == ks.ADDR_CHANNEL
     assert 0 <= p["data"][1] <= 6
 
@@ -66,7 +66,7 @@ def test_large_sysex_survives(t):
     got, end = [], time.monotonic() + 3
     while time.monotonic() < end:
         for kind, data in t.poll():
-            if kind == "sysex" and ks.parse(data):
-                got.append(ks.parse(data))
+            if kind == "sysex" and ks.parse(data, len(MODEL)):
+                got.append(ks.parse(data, len(MODEL)))
         time.sleep(0.005)
     assert got and sum(len(p["data"]) for p in got) == 0x80

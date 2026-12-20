@@ -15,18 +15,17 @@ menu "Katana BLE MIDI bridge"
 
     config KB_KATANA_MODEL_ID
         hex "Roland model ID used for bridge-generated SysEx"
-        default 0x00000050
+        default 0x01050C
         help
-            00 00 00 50 is the KATANA-AIR. The AIR EX may differ: check the
-            Identity Reply printed at connect, and update this.
+            KATANA-AIR EX: 01 05 0C (3 bytes, captured from BOSS TONE STUDIO).
+            Original KATANA-AIR: 00 00 00 50 (4 bytes).
 
-    config KB_PROBE_MODEL_ID
-        bool "On connect, find which Roland model ID the amp answers to"
-        default y
+    config KB_KATANA_MODEL_ID_LEN
+        int "Length of the model ID in bytes"
+        range 1 4
+        default 3
         help
-            Tries candidate model IDs (editor mode + read of the current channel)
-            and logs the one the amp answers. Needs nothing but the bridge and the amp.
-            Turn off once KB_KATANA_MODEL_ID is set correctly.
+            3 for the KATANA-AIR EX, 4 for the original KATANA-AIR and the MkII.
 
     config KB_EDITOR_MODE_ON_CONNECT
         bool "Send 'editor mode on' when the amp connects"

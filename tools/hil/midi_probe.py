@@ -9,7 +9,6 @@ or through a USB-MIDI interface wired to real DIN jacks (--port).
 Examples:
   python midi_probe.py --list
   python midi_probe.py --serial /dev/cu.usbmodem1101 identity
-  python midi_probe.py --serial /dev/cu.usbmodem1101 probe-model         # find the amp's Roland model ID
   python midi_probe.py --serial /dev/cu.usbmodem1101 editor-on
   python midi_probe.py --serial /dev/cu.usbmodem1101 channel 4          # B1
   python midi_probe.py --serial /dev/cu.usbmodem1101 read 60000051 1    # amp type
@@ -27,9 +26,9 @@ def main():
     ap.add_argument("--list", action="store_true", help="list serial and MIDI ports")
     ap.add_argument("--port", help="substring of a USB-MIDI interface name")
     ap.add_argument("--serial", help="serial port of the C6-Zero test peer")
-    ap.add_argument("--model", default="00000050", help="Roland model ID, 8 hex digits")
+    ap.add_argument("--model", default="01050C", help="Roland model ID in hex (AIR EX: 01050C, original AIR: 00000050)")
     ap.add_argument("--timeout", type=float, default=3.0)
-    ap.add_argument("cmd", nargs="?", choices=["identity", "probe-model", "editor-on", "channel", "read", "monitor"])
+    ap.add_argument("cmd", nargs="?", choices=["identity", "editor-on", "channel", "read", "monitor"])
     ap.add_argument("args", nargs="*")
     a = ap.parse_args()
 
@@ -60,24 +59,6 @@ def main():
         print("rx", ("F0 " + ks.hexs(r) + " F7") if r else "nothing (is the bridge connected to the amp?)")
         if r and len(r) >= 12:
             print(f"   model {r[7]:02X}{r[8]:02X}, family {r[5]:02X}{r[6]:02X}, version {ks.hexs(r[9:13])}")
-    elif a.cmd == "probe-model":
-        # Candidates: the original AIR, and IDs built from the AIR EX identity reply (family 0C 05).
-        candidates = ["00000050", "0000050C", "00000C05", "0000000C", "00000005", "00000033"]
-        found = None
-        for c in candidates:
-            m = tuple(bytes.fromhex(c))
-            print(f"trying model {c}")
-            send(ks.editor_mode(True, m))
-            time.sleep(0.2)
-            send(ks.rq1(ks.ADDR_CHANNEL, 2, m))
-            r = wait_sysex(t, 1.0, lambda d: d[:1] == [ks.ROLAND], echo=None)
-            p = ks.parse(r) if r else None
-            if p:
-                found = "".join(f"{b:02X}" for b in p["model"])
-                print(f"  reply: model {found}, addr {ks.hexs(p['addr'])}, data {ks.hexs(p['data'])}")
-                break
-            print("  no reply")
-        print(f"\nmodel ID: {found}  -> use --model {found}" if found else "\nno candidate answered; run 'monitor' and turn a knob on the amp")
     elif a.cmd == "editor-on":
         send(ks.editor_mode(True, model))
     elif a.cmd == "channel":
@@ -85,7 +66,7 @@ def main():
     elif a.cmd == "read":
         send(ks.rq1(tuple(bytes.fromhex(a.args[0])), int(a.args[1]), model))
         r = wait_sysex(t, a.timeout, lambda d: d[:1] == [ks.ROLAND])
-        p = ks.parse(r) if r else None
+        p = ks.parse(r, len(model)) if r else None
         print("rx", p if p else (ks.hexs(r) if r else "nothing"))
     elif a.cmd == "monitor":
         print("monitoring, Ctrl+C to stop")

@@ -76,7 +76,7 @@ I (...) ble: BLE-MIDI link ready (MTU ...)
 I (...) bridge: Identity reply: manufacturer 41 family .... model .... version ........
 ```
 
-Note the Identity reply line: it holds the AIR EX's model ID.
+Then turn a knob on the amp: each step shows up as a line like `amp DT1 60 00 00 52 = 3B (1 bytes)`.
 
 ## 5. Flash the test peer (Zero) and wire it
 

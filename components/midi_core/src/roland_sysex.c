@@ -14,12 +14,15 @@ uint8_t roland_checksum(const uint8_t *bytes, size_t len)
 static size_t build(uint8_t *out, size_t cap, uint8_t device_id, roland_model_t model, uint8_t cmd,
                     roland_addr_t addr, const uint8_t *body, size_t body_len)
 {
-    size_t need = 1 + 1 + 1 + 4 + 1 + 4 + body_len + 1 + 1;
+    if (model.len < 1 || model.len > 4) {
+        return 0;
+    }
+    size_t need = 1 + 1 + 1 + model.len + 1 + 4 + body_len + 1 + 1;
     if (!out || cap < need || device_id > 0x7F) {
         return 0;
     }
     for (size_t i = 0; i < 4; i++) {
-        if ((addr.bytes[i] | model.bytes[i]) & 0x80) {
+        if ((addr.bytes[i] | (i < model.len ? model.bytes[i] : 0)) & 0x80) {
             return 0;
         }
     }
@@ -32,8 +35,8 @@ static size_t build(uint8_t *out, size_t cap, uint8_t device_id, roland_model_t 
     out[n++] = 0xF0;
     out[n++] = ROLAND_MANUFACTURER_ID;
     out[n++] = device_id;
-    memcpy(&out[n], model.bytes, 4);
-    n += 4;
+    memcpy(&out[n], model.bytes, model.len);
+    n += model.len;
     out[n++] = cmd;
     size_t sum_start = n;
     memcpy(&out[n], addr.bytes, 4);
@@ -69,10 +72,15 @@ size_t roland_build_rq1(uint8_t *out, size_t cap, uint8_t device_id, roland_mode
     return build(out, cap, device_id, model, ROLAND_CMD_RQ1, addr, sz, sizeof(sz));
 }
 
-bool roland_parse(const uint8_t *f, size_t len, roland_msg_t *out)
+bool roland_parse(const uint8_t *f, size_t len, size_t model_len, roland_msg_t *out)
 {
-    /* F0 41 dev m m m m cmd a a a a [data...] sum F7 => at least 14 bytes */
-    if (!f || len < 14 || f[0] != 0xF0 || f[len - 1] != 0xF7 || f[1] != ROLAND_MANUFACTURER_ID) {
+    /* F0 41 dev <model> cmd a a a a [data...] sum F7 */
+    if (model_len < 1 || model_len > 4) {
+        return false;
+    }
+    const size_t cmd_pos = 3 + model_len;
+    const size_t addr_pos = cmd_pos + 1;
+    if (!f || len < addr_pos + 4 + 2 || f[0] != 0xF0 || f[len - 1] != 0xF7 || f[1] != ROLAND_MANUFACTURER_ID) {
         return false;
     }
     for (size_t i = 1; i < len - 1; i++) {
@@ -80,18 +88,19 @@ bool roland_parse(const uint8_t *f, size_t len, roland_msg_t *out)
             return false;
         }
     }
-    size_t sum_start = 8;
     size_t sum_pos = len - 2;
-    if (roland_checksum(&f[sum_start], sum_pos - sum_start) != f[sum_pos]) {
+    if (roland_checksum(&f[addr_pos], sum_pos - addr_pos) != f[sum_pos]) {
         return false;
     }
     if (out) {
         out->device_id = f[2];
-        memcpy(out->model.bytes, &f[3], 4);
-        out->command = f[7];
-        memcpy(out->addr.bytes, &f[8], 4);
-        out->data = &f[12];
-        out->data_len = sum_pos - 12;
+        memset(&out->model, 0, sizeof(out->model));
+        out->model.len = (uint8_t)model_len;
+        memcpy(out->model.bytes, &f[3], model_len);
+        out->command = f[cmd_pos];
+        memcpy(out->addr.bytes, &f[addr_pos], 4);
+        out->data = &f[addr_pos + 4];
+        out->data_len = sum_pos - (addr_pos + 4);
     }
     return true;
 }
