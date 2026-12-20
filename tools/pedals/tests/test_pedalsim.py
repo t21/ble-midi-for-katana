@@ -206,3 +206,27 @@ def test_chain_switch_writes_chain_ptn():
     amp = P.amp()
     chain = next(c for c in amp.controls if c.label == "Chain")
     assert chain.move(1, 0) == [cc(62, 1)]
+
+
+def test_save_writes_current_channel_only():
+    m = ccmap.Mapper()
+    assert m.to_amp(cc(60, 127))[0][0] == "status"  # channel unknown: nothing written
+    m.from_amp(("channel", 0))
+    assert [a for a in m.to_amp(cc(60, 127)) if a[0] == "raw"] == []  # Panel cannot be saved
+    m.from_amp(("channel", 5))
+    assert m.to_amp(cc(60, 127))[0] == ("raw", (0x7F, 0, 1, 4), [0, 5])
+    w = FakeWire()
+    WireTransport(w).write_raw((0x7F, 0, 1, 4), [0, 5])
+    assert ks.parse(w.sent[-1])["addr"] == (0x7F, 0, 1, 4)
+
+
+def test_save_button_through_board():
+    pedals = [P.channel()]
+    sim = SimTransport(log=lambda *_: None)
+    logs = []
+    b = Board(pedals, sim, log=logs.append)
+    b.tick(0)
+    chan, save = pedals[0].controls
+    b.output(chan.press(3))
+    b.output(save.press())
+    assert sim.writes[-1] == ((0x7F, 0, 1, 4), [0, 3]) and "A3" in logs[-1]

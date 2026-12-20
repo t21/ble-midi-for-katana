@@ -2,7 +2,7 @@
 import time
 import tkinter as tk
 
-from .controls import ChannelSwitches, Footswitch, Knob, PageSwitch, TapTempo
+from .controls import ActionButton, ChannelSwitches, Footswitch, Knob, PageSwitch, TapTempo
 
 LED_ON, LED_OFF, LED_UNKNOWN = "#2ecc40", "#333333", "#777777"
 
@@ -30,7 +30,7 @@ class TkUI:
         for c in p.controls:
             if isinstance(c, Knob):
                 self.knob(f, c)
-            elif isinstance(c, (Footswitch, PageSwitch, TapTempo)):
+            elif isinstance(c, (Footswitch, PageSwitch, TapTempo, ActionButton)):
                 self.switch(f, c)
             elif isinstance(c, ChannelSwitches):
                 self.channels(f, c)
@@ -67,7 +67,7 @@ class TkUI:
         led = tk.Canvas(box, width=16, height=16, highlightthickness=0)
         dot = led.create_oval(2, 2, 14, 14, fill=LED_UNKNOWN)
         key = "space" if c.key == "space" else c.key
-        btn = tk.Button(box, text=f"{c.label}  [{key}]", width=14, command=lambda: self.press(c))
+        btn = tk.Button(box, text=f"{c.label}  [{key}]" if key else c.label, width=14, command=lambda: self.press(c))
         btn.pack(side="left")
         if isinstance(c, Footswitch):
             led.pack(side="left", padx=4)

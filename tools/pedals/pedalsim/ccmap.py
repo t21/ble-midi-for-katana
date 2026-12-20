@@ -7,6 +7,7 @@ Pedals send on MIDI channel 1. Kinds of rows:
   switch  CC 64-127 = on, 0-63 = off; reports go out as 127 / 0
   enum    CC value is the type number itself (0..max), no scaling
   msb/lsb a 14-bit value in two CCs (MSB first); the bridge writes when the LSB arrives
+  save    CC 127 = write the edited patch into the current channel (A1-B3); Panel cannot be saved
   per-type  rate/depth/level of the MOD or FX block: the parameter depends on the block's current type
 """
 from dataclasses import dataclass
@@ -56,13 +57,17 @@ MOD_TYPE_ALSO = {"2x2_chorus_low_rate": "2x2_chorus_high_rate", "2x2_chorus_low_
 # Effect order (BOSS TONE STUDIO "CHAIN 1-3"). Which value is which chain is not confirmed on the AIR EX yet.
 CHAIN_TYPES = [("1: Amp first", 0), ("2: BST/MOD > Amp", 1), ("3: BST/MOD > DLY/FX > Amp", 2)]
 
+# "Write" in BOSS TONE STUDIO: DT1 7F 00 01 04 = 00 <channel>. From snhirsch/katana-midi-bridge
+# doc/katana_sysex.txt (Katana MkI); same channel numbers as the channel select. Not yet tried on the AIR EX.
+ADDR_SAVE = (0x7F, 0x00, 0x01, 0x04)
+
 CHANNELS = ["Panel", "A1", "A2", "A3", "B1", "B2", "B3"]
 
 
 @dataclass(frozen=True)
 class Row:
     cc: int
-    kind: str  # range | switch | enum | msb | lsb | per-type
+    kind: str  # range | switch | enum | msb | lsb | per-type | save
     param: str  # parameter name; for per-type: "<block>:<slot>", e.g. "fx1:rate"
     max: int = 127
     label: str = ""
@@ -122,6 +127,8 @@ ROWS = [
     Row(118, "switch", "ns1_on_off", 1, "Noise gate on"),
     Row(119, "range", "ns1_threshold", 100, "Gate threshold"),
     Row(9, "range", "ns1_release", 100, "Gate release"),
+    # Channel switcher: save the edits into the current channel
+    Row(60, "save", "", 1, "Save to current channel"),
     # Booster solo and the amp's bright switch
     Row(3, "switch", "od_ds_solo_sw", 1, "Solo on"),
     Row(90, "range", "od_ds_solo_level", 100, "Solo level"),
@@ -178,6 +185,13 @@ class Mapper:
         if status != 0xB0 or msg[1] not in BY_CC:
             return []
         row, v = BY_CC[msg[1]], msg[2]
+        if row.kind == "save":
+            if v < 64:
+                return []
+            if not self.channel:  # None (unknown) or 0 (Panel)
+                return [("status", "save: Panel cannot be saved; select A1-B3 first")]
+            return [("raw", ADDR_SAVE, [0x00, self.channel]),
+                    ("status", f"saved the edits into {CHANNELS[self.channel]}")]
         if row.kind == "msb":
             self.msb[row.param] = v
             return []
@@ -246,13 +260,13 @@ class Mapper:
         for row in ROWS:
             if self.ccs is not None and row.cc not in self.ccs:
                 continue
-            if row.kind != "per-type" and row.param not in names:
+            if row.kind not in ("per-type", "save") and row.param not in names:
                 names.append(row.param)
         return names + self.per_type_watched("fx1") + self.per_type_watched("fx2")
 
     def check(self):
         """Every mapped parameter exists in the KATANA map."""
-        names = [r.param for r in ROWS if r.kind != "per-type"]
+        names = [r.param for r in ROWS if r.kind not in ("per-type", "save")]
         for slots in MOD_TYPE_PARAMS.values():
             for s in slots:
                 names += [f"fx1_{s}", f"fx2_{s}"]

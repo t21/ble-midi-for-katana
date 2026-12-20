@@ -1,7 +1,7 @@
 """A text front end: type commands instead of turning knobs. Also runs scripted checks (--script)."""
 import time
 
-from .controls import ChannelSwitches, Footswitch, Knob, PageSwitch, TapTempo
+from .controls import ActionButton, ChannelSwitches, Footswitch, Knob, PageSwitch, TapTempo
 from .transports import SimTransport
 
 HELP = """commands:
@@ -9,6 +9,7 @@ HELP = """commands:
   <pedal>.<knob> <value>        turn a knob: 0-127, ms for delay time, or a type name (amp.type Crunch)
   sweep <pedal>.<knob> <a> <b>  turn a knob slowly from a to b (like a hand on a pot)
   <key>                         press the footswitch with that key (b, d, r, m, f, e; 0-6 = channels)
+  save                          press Save on the channel switcher
   tap <n> <ms>                  tap the tap-tempo switch n times, ms apart
   amp <parameter> <value>       simulated amp only: turn a knob on the amp itself
   wait <seconds>                let the amp answer
@@ -74,6 +75,11 @@ class TextUI:
             for pos in range(a, b + step, step):
                 self.b.output(knob.move(pos, time.monotonic()))
                 self.run_for(0.004)
+        elif cmd == "save":
+            btn = next((c for p in self.b.pedals for c in p.controls if isinstance(c, ActionButton)), None)
+            if btn is None:
+                raise ValueError("no channel switcher")
+            self.b.output(btn.press())
         elif cmd == "amp":
             if not isinstance(self.b.t, SimTransport):
                 raise ValueError("'amp' works only with --via sim")
