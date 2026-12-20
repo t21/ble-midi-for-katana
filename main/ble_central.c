@@ -49,6 +49,11 @@ static ble_addr_t s_last_adv_addr;
 static uint8_t s_last_adv_type = 0xFF;
 static int64_t s_last_not_conn_log;
 static unsigned s_connect_attempt;
+static unsigned s_connects, s_drops;
+static int s_last_reason;
+static ble_addr_t s_last_peer_id;   /* identity address of the last amp we connected to */
+static bool s_have_last_peer;
+static volatile bool s_scan_log;    /* log every advert heard (console "scan log on") */
 
 static int gap_event(struct ble_gap_event *event, void *arg);
 static void start_scan(void);
@@ -169,6 +174,7 @@ static int on_subscribed(uint16_t conn, const struct ble_gatt_error *error, stru
     }
     s_ready = true;
     s_failures = 0;
+    s_connects++;
     ESP_LOGI(TAG, "BLE-MIDI link ready (MTU %u)", s_mtu);
     status_led_set(STATUS_READY);
     if (s_cbs.on_ready) {
@@ -298,6 +304,60 @@ static bool adv_matches(const struct ble_gap_disc_desc *disc)
     return false;
 }
 
+/* Log one line per advertiser and advert type, at most every 2 s each, while scan logging is on. */
+static void log_advert(const struct ble_gap_disc_desc *disc)
+{
+    static struct {
+        ble_addr_t addr;
+        uint8_t type;
+        int64_t at;
+    } seen[24];
+    static unsigned next;
+    int64_t now = esp_timer_get_time();
+    int slot = -1;
+    for (int i = 0; i < 24; i++) {
+        if (seen[i].at && seen[i].type == disc->event_type && ble_addr_cmp(&seen[i].addr, &disc->addr) == 0) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot >= 0 && now - seen[slot].at < 2 * 1000 * 1000) {
+        return;
+    }
+    if (slot < 0) {
+        slot = (int)(next++ % 24);
+        seen[slot].addr = disc->addr;
+        seen[slot].type = disc->event_type;
+    }
+    seen[slot].at = now;
+
+    static const char *TYPES[] = {"ADV_IND", "DIRECT_IND", "SCAN_IND", "NONCONN_IND", "SCAN_RSP"};
+    struct ble_hs_adv_fields f;
+    char name[32] = "";
+    bool midi = false;
+    if (ble_hs_adv_parse_fields(&f, disc->data, disc->length_data) == 0) {
+        if (f.name) {
+            size_t n = f.name_len < sizeof(name) - 1 ? f.name_len : sizeof(name) - 1;
+            memcpy(name, f.name, n);
+            name[n] = 0;
+        }
+        for (int i = 0; i < f.num_uuids128; i++) {
+            midi |= ble_uuid_cmp(&f.uuids128[i].u, &MIDI_SVC_UUID.u) == 0;
+        }
+    }
+    char buf[40];
+    bool is_amp = s_have_last_peer && ble_addr_cmp(&s_last_peer_id, &disc->addr) == 0;
+    ESP_LOGI(TAG, "heard %s %s rssi %d len %u name \"%s\"%s%s%s", addr_str(&disc->addr, buf),
+             disc->event_type < 5 ? TYPES[disc->event_type] : "?", disc->rssi, disc->length_data, name,
+             midi ? " [MIDI service]" : "", have_bond_with(&disc->addr) ? " [paired]" : "", is_amp ? " [OUR AMP]" : "");
+}
+
+void ble_central_scan_log(bool on)
+{
+    s_scan_log = on;
+    ESP_LOGI(TAG, "scan log %s; scanning is %s", on ? "on" : "off", ble_gap_disc_active() ? "active" : "NOT active");
+}
+
 static void start_scan(void)
 {
     if (s_conn != BLE_HS_CONN_HANDLE_NONE || ble_gap_disc_active() || ble_gap_conn_active()) {
@@ -346,13 +406,22 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     switch (event->type) {
     case BLE_GAP_EVENT_DISC: {
         const struct ble_gap_disc_desc *disc = &event->disc;
+        if (s_scan_log) {
+            log_advert(disc);
+        }
         /* The name may sit in the scan response, so remember each address's advertising type. */
         if (disc->event_type != BLE_HCI_ADV_RPT_EVTYPE_SCAN_RSP) {
             s_last_adv_addr = disc->addr;
             s_last_adv_type = disc->event_type;
         }
-        if (!adv_matches(disc)) {
+        /* After a dropped or failed connection the amp may advertise only to us (directed
+         * advertising, no name in it), so also accept any advert from an amp we are paired with. */
+        bool bonded_peer = have_bond_with(&disc->addr);
+        if (!adv_matches(disc) && !bonded_peer) {
             return 0;
+        }
+        if (bonded_peer && disc->event_type == BLE_HCI_ADV_RPT_EVTYPE_DIR_IND) {
+            ESP_LOGI(TAG, "paired amp %s is advertising directly to us", addr_str(&disc->addr, buf));
         }
         uint8_t type = disc->event_type;
         if (type == BLE_HCI_ADV_RPT_EVTYPE_SCAN_RSP) {
@@ -418,6 +487,8 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         struct ble_gap_conn_desc d;
         ble_gap_conn_find(s_conn, &d);
         s_peer_id = d.peer_id_addr;
+        s_last_peer_id = d.peer_id_addr;
+        s_have_last_peer = true;
         s_had_bond = have_bond_with(&s_peer_id);
         ESP_LOGI(TAG, "connected (interval %u x 1.25 ms, timeout %u x 10 ms), %s", d.conn_itvl,
                  d.supervision_timeout, s_had_bond ? "known amp, encrypting" : "not paired yet");
@@ -515,6 +586,8 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         int reason = event->disconnect.reason;
         ESP_LOGW(TAG, "disconnected (reason 0x%x)", reason);
         bool was_ready = s_ready;
+        s_drops++;
+        s_last_reason = reason;
         if (reason == BLE_HS_HCI_ERR(BLE_ERR_CONN_TERM_MIC) && s_had_bond) {
             forget_peer("amp rejected our stored keys (MIC failure)");
         } else if (reason == BLE_HS_HCI_ERR(BLE_ERR_CONN_SPVN_TMO)) {
@@ -537,6 +610,48 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     default:
         return 0;
     }
+}
+
+/* ---------- console and test hooks ---------- */
+
+void ble_central_info(ble_central_info_t *out)
+{
+    *out = (ble_central_info_t){
+        .ready = s_ready,
+        .mtu = s_mtu,
+        .connects = s_connects,
+        .drops = s_drops,
+        .failed_attempts = s_connect_attempt,
+        .last_reason = s_last_reason,
+    };
+    uint16_t conn = s_conn;
+    struct ble_gap_conn_desc d;
+    if (conn != BLE_HS_CONN_HANDLE_NONE && ble_gap_conn_find(conn, &d) == 0) {
+        out->connected = true;
+        out->encrypted = d.sec_state.encrypted;
+        out->interval = d.conn_itvl;
+        out->bonded = have_bond_with(&d.peer_id_addr);
+    }
+}
+
+esp_err_t ble_central_drop(void)
+{
+    uint16_t conn = s_conn;
+    if (conn == BLE_HS_CONN_HANDLE_NONE) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    ESP_LOGW(TAG, "dropping the link on request (test)");
+    return ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM) == 0 ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t ble_central_forget(void)
+{
+    if (!s_have_last_peer) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    char buf[40];
+    ESP_LOGW(TAG, "deleting our stored pairing with %s on request (test)", addr_str(&s_last_peer_id, buf));
+    return ble_store_util_delete_peer(&s_last_peer_id) == 0 ? ESP_OK : ESP_FAIL;
 }
 
 /* ---------- host lifecycle ---------- */

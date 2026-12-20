@@ -1,33 +1,64 @@
 #include "status_led.h"
 
-#include "driver/rmt_encoder.h"
-#include "driver/rmt_tx.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
+static const char *TAG = "led";
+
+static volatile status_t s_status = STATUS_IDLE;
+static volatile TickType_t s_error_until;
+static volatile bool s_error_active;
+
+static bool error_active(void)
+{
+    return s_error_active && (int32_t)(s_error_until - xTaskGetTickCount()) > 0;
+}
+
+status_t status_led_get(void)
+{
+    return status_shown(s_status, error_active());
+}
+
+void status_led_set(status_t status)
+{
+    status_t before = status_led_get();
+    if (status == STATUS_ERROR) {
+        s_error_until = xTaskGetTickCount() + pdMS_TO_TICKS(STATUS_ERROR_MS);
+        s_error_active = true;
+        ESP_LOGI(TAG, "error (red for %d s)", STATUS_ERROR_MS / 1000);
+        return;
+    }
+    s_status = status;
+    if (status_led_get() != before) {
+        ESP_LOGI(TAG, "%s", status_name(status));
+    }
+}
+
 #if CONFIG_KB_STATUS_LED
 
-static const char *TAG = "led";
+#include "driver/rmt_encoder.h"
+#include "driver/rmt_tx.h"
 
 #define RMT_HZ     10000000 /* 0.1 us per tick */
 #define BRIGHTNESS 24       /* of 255: the onboard LED is very bright */
 
 static rmt_channel_handle_t s_chan;
 static rmt_encoder_handle_t s_enc;
-static volatile status_t s_status = STATUS_IDLE;
-static volatile TickType_t s_error_until;
 
 static void show(uint8_t r, uint8_t g, uint8_t b)
 {
+    r = (uint8_t)(r * BRIGHTNESS / 255);
+    g = (uint8_t)(g * BRIGHTNESS / 255);
+    b = (uint8_t)(b * BRIGHTNESS / 255);
 #if CONFIG_KB_STATUS_LED_RGB_ORDER
-    uint8_t grb[3] = {r, g, b}; /* this LED takes red first */
+    uint8_t px[3] = {r, g, b}; /* this LED takes red first */
 #else
-    uint8_t grb[3] = {g, r, b}; /* WS2812 standard: green first */
+    uint8_t px[3] = {g, r, b}; /* WS2812 standard: green first */
 #endif
     const rmt_transmit_config_t tx = {.loop_count = 0};
-    if (rmt_transmit(s_chan, s_enc, grb, sizeof(grb), &tx) == ESP_OK) {
+    if (rmt_transmit(s_chan, s_enc, px, sizeof(px), &tx) == ESP_OK) {
         rmt_tx_wait_all_done(s_chan, 100);
     }
     vTaskDelay(1); /* > 50 us low = latch */
@@ -35,35 +66,21 @@ static void show(uint8_t r, uint8_t g, uint8_t b)
 
 static void led_task(void *arg)
 {
-    bool on = false;
+    bool lit = false;
+    bool was_error = false;
     for (;;) {
-        status_t st = s_status;
-        if (xTaskGetTickCount() < s_error_until) {
-            st = STATUS_ERROR;
+        bool err = error_active();
+        if (was_error && !err) {
+            s_error_active = false;
+            ESP_LOGI(TAG, "%s", status_name(s_status));
         }
-        on = !on;
-        switch (st) {
-        case STATUS_SCANNING:
-            show(0, 0, on ? BRIGHTNESS : 0);
-            vTaskDelay(pdMS_TO_TICKS(500));
-            break;
-        case STATUS_CONNECTING:
-            show(0, 0, on ? BRIGHTNESS : 0);
-            vTaskDelay(pdMS_TO_TICKS(120));
-            break;
-        case STATUS_READY:
-            show(0, BRIGHTNESS, 0);
-            vTaskDelay(pdMS_TO_TICKS(200));
-            break;
-        case STATUS_ERROR:
-            show(BRIGHTNESS, 0, 0);
-            vTaskDelay(pdMS_TO_TICKS(200));
-            break;
-        default:
-            show(0, 0, 0);
-            vTaskDelay(pdMS_TO_TICKS(200));
-            break;
-        }
+        was_error = err;
+        status_t st = status_shown(s_status, err);
+        lit = !lit;
+        uint8_t r, g, b;
+        status_colour(st, lit, &r, &g, &b);
+        show(r, g, b);
+        vTaskDelay(pdMS_TO_TICKS(status_pattern(st).period_ms));
     }
 }
 
@@ -97,25 +114,11 @@ esp_err_t status_led_start(void)
     return ESP_OK;
 }
 
-void status_led_set(status_t status)
-{
-    if (status == STATUS_ERROR) {
-        s_error_until = xTaskGetTickCount() + pdMS_TO_TICKS(3000);
-        return;
-    }
-    s_status = status;
-}
-
 #else
 
 esp_err_t status_led_start(void)
 {
     return ESP_OK;
-}
-
-void status_led_set(status_t status)
-{
-    (void)status;
 }
 
 #endif

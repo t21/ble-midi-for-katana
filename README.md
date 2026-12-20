@@ -78,6 +78,9 @@ The N8's onboard RGB LED shows the Bluetooth state: off = not scanning, blinking
 fast blue = connecting, green = connected and ready, red for 3 s = the amp did not answer the connection attempt, pairing failed, or the link dropped.
 The pin is `KB_STATUS_LED_GPIO` (default GPIO8) in `make menuconfig`.
 
+To check that the bridge reconnects after a lost link and that the LED follows, run the connection tests:
+[docs/connection-tests.md](docs/connection-tests.md).
+
 ## Trying parameters
 
 The bridge has a serial command line for reading and writing any amp parameter by name: see

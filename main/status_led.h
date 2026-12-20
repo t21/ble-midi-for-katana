@@ -1,15 +1,12 @@
-/* Bridge status on the N8's onboard RGB LED (a WS2812 on CONFIG_KB_STATUS_LED_GPIO). */
+/* Bridge status on the N8's onboard RGB LED (a WS2812 on CONFIG_KB_STATUS_LED_GPIO).
+ * Every change is also logged with tag "led" ("I (ms) led: scanning"), which the connection tests check. */
 #pragma once
 
 #include "esp_err.h"
-
-typedef enum {
-    STATUS_IDLE,       /* off: not scanning */
-    STATUS_SCANNING,   /* blinking blue */
-    STATUS_CONNECTING, /* fast blinking blue: connecting, pairing, discovering */
-    STATUS_READY,      /* green: connected, BLE-MIDI link ready */
-    STATUS_ERROR,      /* red for 3 s: pairing/encryption failed or link lost */
-} status_t;
+#include "status_pattern.h"
 
 esp_err_t status_led_start(void);
 void status_led_set(status_t status);
+
+/* What the LED shows right now (red while an error is shown). */
+status_t status_led_get(void);
