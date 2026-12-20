@@ -17,7 +17,8 @@ jobs:
       - name: Python tool tests (offline)
         run: |
           pip install pytest pyserial
-          cd tools/hil && pytest -q
+          (cd tools/hil && pytest -q)
+          pytest -q tools/pedals
 
   firmware:
     runs-on: ubuntu-latest

@@ -6,6 +6,7 @@
 #   make flash-bridge PORT=/dev/cu.usbmodemXXXX
 #   make monitor-bridge PORT=/dev/cu.usbmodemXXXX
 #   make flash-peer PORT=/dev/cu.usbmodemYYYY
+#   make pedals                     # prototype pedals in a window (VIA=sim|console|peer, PORT=, PEDALS=)
 #
 # Only Docker and python3 are needed on the computer. See docs/setup-macos.md.
 
@@ -23,7 +24,7 @@ PEER_APP   := katana_test_peer
 DOCKER_RUN = docker run --rm -v "$(CURDIR)":/project -e IDF_GIT_SAFE_DIR=/project $(IDF_IMAGE)
 DOCKER_IT  = docker run --rm -it -v "$(CURDIR)":/project -e IDF_GIT_SAFE_DIR=/project $(IDF_IMAGE)
 
-.PHONY: help venv build build-bridge build-peer menuconfig merged ports \
+.PHONY: pedals help venv build build-bridge build-peer menuconfig merged ports \
         flash-bridge flash-peer monitor-bridge erase-bridge hil link-tests clean need-port
 
 help:
@@ -45,7 +46,7 @@ $(STAMP):
 	  $(PY) -m pip install --upgrade pip && \
 	  $(PY) -m pip install --only-binary cryptography $(PY_PKGS); \
 	elif command -v uv >/dev/null 2>&1; then \
-	  uv venv --python $(VENV_PYTHON) $(VENV) && \
+	  uv venv --managed-python --python $(VENV_PYTHON) $(VENV) && \
 	  uv pip install --python $(PY) --only-binary cryptography $(PY_PKGS); \
 	else \
 	  echo "uv not found. Install it with:  brew install uv   then run make venv again."; \
@@ -111,6 +112,12 @@ hil: need-port $(STAMP)
 # Add MANUAL=1 for the amp off/on tests, REPAIR=1 for the forget-and-pair-again test.
 link-tests: need-port $(STAMP)
 	KB_CONSOLE=$(PORT) KB_MANUAL=$(MANUAL) KB_ALLOW_REPAIR=$(REPAIR) $(PY) -m pytest tools/hil/test_link_hil.py -v -s
+
+# Prototype pedals on the computer (tools/pedals, docs/pedal-prototypes.md)
+VIA    ?= sim
+PEDALS ?= all
+pedals: $(STAMP)
+	$(PY) tools/pedals/run_pedals.py --via $(VIA) $(if $(PORT),--port $(PORT)) $(PEDALS)
 
 clean:
 	rm -rf build $(PEER_DIR)/build build-host
