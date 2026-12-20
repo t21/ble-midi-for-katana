@@ -121,7 +121,7 @@ ROWS = [
     Row(118, "switch", "ns1_on_off", 1, "Noise gate on"),
     Row(119, "range", "ns1_threshold", 100, "Gate threshold"),
     Row(9, "range", "ns1_release", 100, "Gate release"),
-    # Solo / lead (booster's solo boost, amp bright switch)
+    # Booster solo and the amp's bright switch
     Row(3, "switch", "od_ds_solo_sw", 1, "Solo on"),
     Row(90, "range", "od_ds_solo_level", 100, "Solo level"),
     Row(63, "switch", "preamp_a_bright", 1, "Bright"),

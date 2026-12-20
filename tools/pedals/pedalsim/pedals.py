@@ -30,7 +30,8 @@ def amp(hidden_amps=False):
         Knob("Gain", 15), Knob("Volume", 16), Knob("Bass", 17), Knob("Middle", 18),
         Knob("Treble", 19), Knob("Presence", 20),
         Knob("Chain", 62, options=m.CHAIN_TYPES),
-    ], "Presence and Chain are not on the amp's panel. Chain values are not confirmed by ear yet.")
+        Footswitch("Bright", 63, key="t"),
+    ], "Presence, Chain and Bright are not on the amp's panel. Chain values are not confirmed by ear yet.")
 
 
 def channel():
@@ -41,9 +42,10 @@ def channel():
 def boost():
     return Pedal("boost", "Boost / drive", [
         Knob("Type", 22, options=m.BOOST_TYPES),
-        Knob("Drive", 23), Knob("Tone", 24), Knob("Bottom", 25), Knob("Level", 26),
+        Knob("Drive", 23), Knob("Tone", 24), Knob("Bottom", 25), Knob("Level", 26), Knob("Solo level", 90),
         Footswitch("On", 21, key="b"),
-    ])
+        Footswitch("Solo", 3, key="s"),
+    ], "Solo adds Solo level on top of the booster, for leads.")
 
 
 def delay():
@@ -92,18 +94,10 @@ def gate():
     ])
 
 
-def solo():
-    return Pedal("solo", "Solo / lead", [
-        Knob("Solo level", 90),
-        Footswitch("Solo", 3, key="s"),
-        Footswitch("Bright", 63, key="t"),
-    ], "Solo is the booster's solo boost: a level jump for leads. Bright is the amp's bright switch.")
-
-
 def volume():
     return Pedal("volume", "Volume (expression)", [Knob("Volume", 7)],
                  "A treadle for the channel volume.")
 
 
 ALL = {"amp": amp, "channel": channel, "boost": boost, "delay": delay, "reverb": reverb, "eq": eq, "gate": gate,
-       "solo": solo, "volume": volume, "modfx": modfx}
+       "volume": volume, "modfx": modfx}
