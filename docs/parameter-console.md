@@ -43,6 +43,7 @@ Press Enter once: the prompt `katana>` appears. Log lines can scroll through the
 | `patch` | `patch` | Reads the whole active patch again |
 | `read <address> <size>` | `read 60000057 1` | Raw read request, address as 8 hex digits |
 | `write <address> <bytes>` | `write 60000057 50` | Raw write, data bytes in hex |
+| `sweep [text]` | `sweep reverb` | For every parameter (or those matching the text): read it, change it by one step, read it back, restore it. One CSV line each |
 
 Values are decimal (`80`) or hex with `0x` (`0x50`). Parameters marked `[not on MkI]` were not
 supported by the original Katana; the AIR may still have them.
@@ -69,3 +70,21 @@ Changes edit the active channel only and are not saved. Switching channel (on th
 | EQ gains (`eq_..._gain`) | 0-40, where 20 = 0 dB |
 | Delay time | 1-2000 ms |
 | Types | see `docs/plan.md` and the type lists in BeFeast/katana-air-studio |
+
+## Testing all parameters automatically
+
+`tools/hil/param_sweep.py` runs `sweep` for you and saves the results. Close `make monitor-bridge`
+first (only one program can use the port), then:
+
+```sh
+.venv/bin/python tools/hil/param_sweep.py --port $BRIDGE
+```
+
+It takes about 10 minutes for all 913 parameters and writes `results/param-sweep-<time>.csv`
+(one row per parameter: original value, test value, value read back, value after restoring, result)
+and the full log next to it. Results: `works` (the amp took the new value and the old one back),
+`no_answer` (the amp did not answer a read), `not_accepted` (it answered but kept its value),
+`restore_failed` (check that parameter by hand).
+
+Each value changes by one step for well under a second, so the sound barely moves. Keep the amp's
+MASTER low anyway: a few parameters (amp type, effect types) switch to a different sound for that moment.

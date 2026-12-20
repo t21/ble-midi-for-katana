@@ -8,6 +8,8 @@
  *   write <addr> <b..>   raw DT1, data bytes in hex (write 60000057 46)
  *   channel <0-6>        Panel, A1-A3, B1-B3
  *   patch                read the whole active patch again
+ *   sweep [text]         for every parameter (or those matching <text>): read it, change it by one
+ *                        step, read it back, restore it; one CSV line per parameter
  */
 #include "console.h"
 
@@ -249,6 +251,69 @@ static int cmd_patch(int argc, char **argv)
     return 0;
 }
 
+static int write_param(const katana_param_t *p, int v)
+{
+    uint8_t data[2];
+    size_t len = 0;
+    if (p->size == 2) {
+        data[len++] = (uint8_t)((v >> 7) & 0x7F);
+    }
+    data[len++] = (uint8_t)(v & 0x7F);
+    return send_dt1(katana_param_addr(p), data, len);
+}
+
+static int cmd_sweep(int argc, char **argv)
+{
+    const char *filter = argc > 1 ? argv[1] : "";
+    if (!require_link()) {
+        return 1;
+    }
+    bridge_set_quiet(true);
+    printf("SWEEP,name,address,size,mk1,original,test,read_back,restored,result\n");
+    int counts[5] = {0}; /* works, no_answer, not_accepted, restore_failed, link_lost */
+    static const char *const RESULT[] = {"works", "no_answer", "not_accepted", "restore_failed", "link_lost"};
+    int done = 0;
+    for (size_t i = 0; i < katana_param_count; i++) {
+        const katana_param_t *p = &katana_params[i];
+        if (!strstr(p->name, filter)) {
+            continue;
+        }
+        if (!ble_central_is_ready()) {
+            counts[4]++;
+            printf("SWEEP,%s,6000%02X%02X,%u,%d,,,,,link_lost\n", p->name, p->block, p->offset, p->size, p->mk1);
+            break;
+        }
+        int max = p->size == 2 ? 0x3FFF : 0x7F;
+        int orig = read_param(p);
+        int test = -1, back = -1, restored = -1, result;
+        if (orig < 0) {
+            result = 1;
+        } else {
+            test = orig < max ? orig + 1 : orig - 1;
+            write_param(p, test);
+            vTaskDelay(pdMS_TO_TICKS(60));
+            back = read_param(p);
+            write_param(p, orig);
+            vTaskDelay(pdMS_TO_TICKS(60));
+            restored = read_param(p);
+            if (restored != orig) { /* one more try */
+                write_param(p, orig);
+                vTaskDelay(pdMS_TO_TICKS(100));
+                restored = read_param(p);
+            }
+            result = restored != orig ? 3 : (back == test ? 0 : 2);
+        }
+        counts[result]++;
+        done++;
+        printf("SWEEP,%s,6000%02X%02X,%u,%d,%d,%d,%d,%d,%s\n", p->name, p->block, p->offset, p->size, p->mk1, orig,
+               test, back, restored, RESULT[result]);
+    }
+    bridge_set_quiet(false);
+    printf("SWEEP DONE: %d parameters, works %d, no_answer %d, not_accepted %d, restore_failed %d, link_lost %d\n",
+           done, counts[0], counts[1], counts[2], counts[3], counts[4]);
+    return 0;
+}
+
 esp_err_t console_start(void)
 {
     esp_console_repl_t *repl = NULL;
@@ -269,6 +334,10 @@ esp_err_t console_start(void)
         {.command = "channel", .help = "Select channel: 0 Panel, 1-3 A1-A3, 4-6 B1-B3", .hint = "<0-6>",
          .func = cmd_channel},
         {.command = "patch", .help = "Read the whole active patch again", .hint = NULL, .func = cmd_patch},
+        {.command = "sweep",
+         .help = "Read, change by one step, read back and restore every parameter (or those matching <text>)",
+         .hint = "[text]",
+         .func = cmd_sweep},
     };
     for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {
         ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));

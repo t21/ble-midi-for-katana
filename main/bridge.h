@@ -16,3 +16,6 @@ katana_patch_t *bridge_patch(void);
 
 /* Ask the bridge to read the whole active patch again. */
 void bridge_reread_patch(void);
+
+/* While quiet, the bridge does not log each message from the amp (used by the console sweep). */
+void bridge_set_quiet(bool quiet);

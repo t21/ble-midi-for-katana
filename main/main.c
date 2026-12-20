@@ -99,6 +99,7 @@ static void log_hex_info(const char *prefix, const uint8_t *msg, size_t len)
 /* Copy of the amp's active patch, filled by the dump on connect and by the amp's change reports. */
 static katana_patch_t s_patch;
 static volatile bool s_dumping;
+static volatile bool s_quiet; /* console sweep running: no per-message logging */
 static volatile int s_dump_block = -1;
 static SemaphoreHandle_t s_dump_sem;
 static TaskHandle_t s_connect_task;
@@ -152,7 +153,9 @@ static void handle_amp_sysex(const uint8_t *msg, size_t len)
             return; /* the dump is printed as a whole when complete */
         }
     }
-    log_amp_change(&r);
+    if (!s_quiet) {
+        log_amp_change(&r);
+    }
     if (memcmp(r.addr.bytes, KATANA_ADDR_CHANNEL.bytes, 4) == 0 && s_connect_task) {
         xTaskNotify(s_connect_task, NOTIFY_REREAD, eSetBits); /* new channel, new patch */
     }
@@ -265,6 +268,11 @@ roland_model_t bridge_model(void)
 katana_patch_t *bridge_patch(void)
 {
     return &s_patch;
+}
+
+void bridge_set_quiet(bool quiet)
+{
+    s_quiet = quiet;
 }
 
 void bridge_reread_patch(void)
