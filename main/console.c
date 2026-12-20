@@ -14,6 +14,7 @@
  *   link drop            disconnect from the amp as if the link was lost (the bridge reconnects)
  *   link forget          delete the stored pairing with the amp (the next connection pairs again)
  *   restart              restart the N8
+ *   scan log on|off      log every Bluetooth device the N8 hears while scanning
  */
 #include "console.h"
 
@@ -353,6 +354,16 @@ static int cmd_link(int argc, char **argv)
     return 0;
 }
 
+static int cmd_scan(int argc, char **argv)
+{
+    if (argc == 3 && strcmp(argv[1], "log") == 0 && (strcmp(argv[2], "on") == 0 || strcmp(argv[2], "off") == 0)) {
+        ble_central_scan_log(strcmp(argv[2], "on") == 0);
+        return 0;
+    }
+    printf("usage: scan log on|off\n");
+    return 1;
+}
+
 static int cmd_restart(int argc, char **argv)
 {
     printf("RESTART\n");
@@ -392,6 +403,10 @@ esp_err_t console_start(void)
          .hint = "[drop|forget]",
          .func = cmd_link},
         {.command = "restart", .help = "Restart the N8", .hint = NULL, .func = cmd_restart},
+        {.command = "scan",
+         .help = "'scan log on' logs every Bluetooth device the N8 hears (address, type, signal, name)",
+         .hint = "log on|off",
+         .func = cmd_scan},
     };
     for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {
         ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));

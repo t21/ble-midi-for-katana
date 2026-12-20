@@ -53,6 +53,7 @@ static unsigned s_connects, s_drops;
 static int s_last_reason;
 static ble_addr_t s_last_peer_id;   /* identity address of the last amp we connected to */
 static bool s_have_last_peer;
+static volatile bool s_scan_log;    /* log every advert heard (console "scan log on") */
 
 static int gap_event(struct ble_gap_event *event, void *arg);
 static void start_scan(void);
@@ -303,6 +304,60 @@ static bool adv_matches(const struct ble_gap_disc_desc *disc)
     return false;
 }
 
+/* Log one line per advertiser and advert type, at most every 2 s each, while scan logging is on. */
+static void log_advert(const struct ble_gap_disc_desc *disc)
+{
+    static struct {
+        ble_addr_t addr;
+        uint8_t type;
+        int64_t at;
+    } seen[24];
+    static unsigned next;
+    int64_t now = esp_timer_get_time();
+    int slot = -1;
+    for (int i = 0; i < 24; i++) {
+        if (seen[i].at && seen[i].type == disc->event_type && ble_addr_cmp(&seen[i].addr, &disc->addr) == 0) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot >= 0 && now - seen[slot].at < 2 * 1000 * 1000) {
+        return;
+    }
+    if (slot < 0) {
+        slot = (int)(next++ % 24);
+        seen[slot].addr = disc->addr;
+        seen[slot].type = disc->event_type;
+    }
+    seen[slot].at = now;
+
+    static const char *TYPES[] = {"ADV_IND", "DIRECT_IND", "SCAN_IND", "NONCONN_IND", "SCAN_RSP"};
+    struct ble_hs_adv_fields f;
+    char name[32] = "";
+    bool midi = false;
+    if (ble_hs_adv_parse_fields(&f, disc->data, disc->length_data) == 0) {
+        if (f.name) {
+            size_t n = f.name_len < sizeof(name) - 1 ? f.name_len : sizeof(name) - 1;
+            memcpy(name, f.name, n);
+            name[n] = 0;
+        }
+        for (int i = 0; i < f.num_uuids128; i++) {
+            midi |= ble_uuid_cmp(&f.uuids128[i].u, &MIDI_SVC_UUID.u) == 0;
+        }
+    }
+    char buf[40];
+    bool is_amp = s_have_last_peer && ble_addr_cmp(&s_last_peer_id, &disc->addr) == 0;
+    ESP_LOGI(TAG, "heard %s %s rssi %d len %u name \"%s\"%s%s%s", addr_str(&disc->addr, buf),
+             disc->event_type < 5 ? TYPES[disc->event_type] : "?", disc->rssi, disc->length_data, name,
+             midi ? " [MIDI service]" : "", have_bond_with(&disc->addr) ? " [paired]" : "", is_amp ? " [OUR AMP]" : "");
+}
+
+void ble_central_scan_log(bool on)
+{
+    s_scan_log = on;
+    ESP_LOGI(TAG, "scan log %s; scanning is %s", on ? "on" : "off", ble_gap_disc_active() ? "active" : "NOT active");
+}
+
 static void start_scan(void)
 {
     if (s_conn != BLE_HS_CONN_HANDLE_NONE || ble_gap_disc_active() || ble_gap_conn_active()) {
@@ -351,6 +406,9 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     switch (event->type) {
     case BLE_GAP_EVENT_DISC: {
         const struct ble_gap_disc_desc *disc = &event->disc;
+        if (s_scan_log) {
+            log_advert(disc);
+        }
         /* The name may sit in the scan response, so remember each address's advertising type. */
         if (disc->event_type != BLE_HCI_ADV_RPT_EVTYPE_SCAN_RSP) {
             s_last_adv_addr = disc->addr;

@@ -48,3 +48,6 @@ esp_err_t ble_central_drop(void);
 
 /* Delete the stored pairing with the amp, so the next connection pairs again. */
 esp_err_t ble_central_forget(void);
+
+/* Log every Bluetooth advert the N8 hears (address, type, signal, name), at most every 2 s per device. */
+void ble_central_scan_log(bool on);
