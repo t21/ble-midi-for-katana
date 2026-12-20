@@ -10,6 +10,7 @@
 #include "midi_stream.h"
 #include "katana_params.h"
 #include "roland_sysex.h"
+#include "status_pattern.h"
 
 static int g_failures;
 static int g_checks;
@@ -442,6 +443,50 @@ static void test_identity_request(void)
     CHECK_BYTES(out, n, 0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7);
 }
 
+static void test_status_led_patterns(void)
+{
+    uint8_t r, g, b;
+    /* Off: dark in both halves. */
+    status_colour(STATUS_IDLE, true, &r, &g, &b);
+    CHECK(r == 0 && g == 0 && b == 0);
+    /* Scanning: slow blue blink. */
+    status_pattern_t scan = status_pattern(STATUS_SCANNING);
+    CHECK(scan.blink && scan.period_ms == 500);
+    status_colour(STATUS_SCANNING, true, &r, &g, &b);
+    CHECK(r == 0 && g == 0 && b > 0);
+    status_colour(STATUS_SCANNING, false, &r, &g, &b);
+    CHECK(r == 0 && g == 0 && b == 0);
+    /* Connecting: the same blue, clearly faster. */
+    status_pattern_t conn = status_pattern(STATUS_CONNECTING);
+    CHECK(conn.blink && conn.period_ms * 3 <= scan.period_ms);
+    status_colour(STATUS_CONNECTING, true, &r, &g, &b);
+    CHECK(r == 0 && g == 0 && b > 0);
+    /* Ready: steady green, lit in both halves. */
+    CHECK(!status_pattern(STATUS_READY).blink);
+    status_colour(STATUS_READY, false, &r, &g, &b);
+    CHECK(r == 0 && g > 0 && b == 0);
+    /* Error: steady red. */
+    CHECK(!status_pattern(STATUS_ERROR).blink);
+    status_colour(STATUS_ERROR, false, &r, &g, &b);
+    CHECK(r > 0 && g == 0 && b == 0);
+    CHECK(STATUS_ERROR_MS == 3000);
+}
+
+static void test_status_error_overrides(void)
+{
+    /* While an error is shown, red wins over every state; afterwards the current state shows. */
+    for (int s = STATUS_IDLE; s <= STATUS_ERROR; s++) {
+        CHECK(status_shown((status_t)s, true) == STATUS_ERROR);
+        CHECK(status_shown((status_t)s, false) == (status_t)s);
+    }
+    /* Log names the hardware tests match on. */
+    CHECK(strcmp(status_name(STATUS_IDLE), "off") == 0);
+    CHECK(strcmp(status_name(STATUS_SCANNING), "scanning") == 0);
+    CHECK(strcmp(status_name(STATUS_CONNECTING), "connecting") == 0);
+    CHECK(strcmp(status_name(STATUS_READY), "ready") == 0);
+    CHECK(strcmp(status_name(STATUS_ERROR), "error") == 0);
+}
+
 int main(void)
 {
     test_stream_channel_and_running_status();
@@ -478,6 +523,8 @@ int main(void)
     test_katana_patch_from_amp();
     test_roland_addr_add();
     test_identity_request();
+    test_status_led_patterns();
+    test_status_error_overrides();
 
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? EXIT_FAILURE : EXIT_SUCCESS;
