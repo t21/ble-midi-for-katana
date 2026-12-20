@@ -19,6 +19,7 @@ RULES = [
     ("boot", "app_init", re.compile(r"App version:\s*(\S+)")),
     ("led", "led", re.compile(r"^(off|scanning|connecting|ready|error)\b")),
     ("scanning", "ble", re.compile(r"^scanning for")),
+    ("directed", "ble", re.compile(r"^paired amp (\S+) is advertising directly")),
     ("found", "ble", re.compile(r"^found amp (\S+)")),
     ("attempt_failed", "ble", re.compile(r"^connection attempt failed: (-?\d+)")),
     ("connected", "ble", re.compile(r"^connected \(.*\), (known amp|not paired yet)")),

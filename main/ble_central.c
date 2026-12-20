@@ -356,8 +356,14 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             s_last_adv_addr = disc->addr;
             s_last_adv_type = disc->event_type;
         }
-        if (!adv_matches(disc)) {
+        /* After a dropped or failed connection the amp may advertise only to us (directed
+         * advertising, no name in it), so also accept any advert from an amp we are paired with. */
+        bool bonded_peer = have_bond_with(&disc->addr);
+        if (!adv_matches(disc) && !bonded_peer) {
             return 0;
+        }
+        if (bonded_peer && disc->event_type == BLE_HCI_ADV_RPT_EVTYPE_DIR_IND) {
+            ESP_LOGI(TAG, "paired amp %s is advertising directly to us", addr_str(&disc->addr, buf));
         }
         uint8_t type = disc->event_type;
         if (type == BLE_HCI_ADV_RPT_EVTYPE_SCAN_RSP) {
