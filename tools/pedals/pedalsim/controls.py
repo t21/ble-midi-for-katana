@@ -218,3 +218,19 @@ class TapTempo:
 
     def midi_ccs(self):
         return set()
+
+
+class ActionButton:
+    """A momentary button that sends CC <cc> = 127 once, e.g. Save. It has no LED and no key on purpose."""
+
+    def __init__(self, label, cc, key=None):
+        self.label, self.cc, self.key = label, cc, key
+
+    def press(self, now=0):
+        return [bytes([0xB0, self.cc, 127])]
+
+    def on_midi(self, msg):
+        return False
+
+    def midi_ccs(self):
+        return set()

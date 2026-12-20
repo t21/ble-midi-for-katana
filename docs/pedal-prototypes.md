@@ -19,7 +19,7 @@ firmware will do later. Until then it runs in Python, so the bridge needs no new
 | Pedal | Knobs | Switches (key) |
 |---|---|---|
 | `amp` | Type (5 panel amps; `--hidden-amps` adds 21), Gain, Volume, Bass, Middle, Treble, Presence, Chain (effect order 1-3, values not confirmed by ear) | Bright (t) |
-| `channel` | none | Panel, A1-A3, B1-B3 (keys 0-6), LED on the active channel |
+| `channel` | none | Panel, A1-A3, B1-B3 (keys 0-6), LED on the active channel; Save (no key) |
 | `boost` | Type (22), Drive, Tone, Bottom, Level, Direct mix (clean blend), Solo level | On (b), Solo (s) |
 | `delay` | Type (11), Time 1-2000 ms, Feedback, Level | On (d), Tap tempo (space bar) |
 | `reverb` | Type (7), Time, Level | On (r) |
@@ -100,6 +100,14 @@ which answers an open question: does the amp itself react to any CC or Program C
 ```sh
 .venv/bin/python tools/pedals/run_pedals.py --via peer --port /dev/cu.usbmodemXXXX --send cc channel
 ```
+
+## Saving a channel
+
+Pedal changes edit the active channel only; switching channel throws them away. **Save** on the channel
+switcher writes the edits into the lit channel (A1-B3; Panel cannot be saved), like Write in BOSS TONE
+STUDIO. It overwrites what was stored there, so try it first on a channel you don't mind losing. The
+command (`DT1 7F 00 01 04 = 00 <channel>`) comes from the original Katana and has not yet been tried on the
+AIR EX: after Save, switch to another channel and back, and check that the edits are still there.
 
 ## Text mode and scripts
 

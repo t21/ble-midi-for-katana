@@ -107,6 +107,9 @@ class ConsoleTransport:
         data = " ".join(f"{b:02X}" for b in p.encode(value))
         self.cmds.put(f"write {''.join(f'{b:02X}' for b in p.addr)} {data}")
 
+    def write_raw(self, addr, data):
+        self.cmds.put(f"write {''.join(f'{b:02X}' for b in addr)} {' '.join(f'{b:02X}' for b in data)}")
+
     def channel(self, n):
         self.cmds.put(f"channel {n}")
 
@@ -145,6 +148,9 @@ class WireTransport:
     def write(self, name, value):
         p = params.get(name)
         self.t.send_sysex(ks.dt1(p.addr, p.encode(value), self.model))
+
+    def write_raw(self, addr, data):
+        self.t.send_sysex(ks.dt1(addr, data, self.model))
 
     def channel(self, n):
         self.t.send_sysex(ks.select_channel(n, self.model))
@@ -210,6 +216,10 @@ class SimTransport:
         self.store[self.chan][name] = value
         self.writes.append((name, value))
         self.log(f"amp <- {name} = {value}")
+
+    def write_raw(self, addr, data):
+        self.writes.append((addr, data))
+        self.log(f"amp <- {' '.join(f'{b:02X}' for b in addr)} = {' '.join(f'{b:02X}' for b in data)}")
 
     def channel(self, n):
         self.chan = n

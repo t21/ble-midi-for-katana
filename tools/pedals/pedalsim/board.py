@@ -26,7 +26,11 @@ class Board:
                 self.t.send_midi(msg)
                 continue
             for action in self.mapper.to_amp(msg):
-                if action[0] == "channel":
+                if action[0] == "status":
+                    self.log(action[1])
+                elif action[0] == "raw":
+                    self.t.write_raw(action[1], action[2])
+                elif action[0] == "channel":
                     self.t.channel(action[1])
                     self._from_amp(("channel", action[1]))  # the amp does not confirm a commanded switch
                 else:

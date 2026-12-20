@@ -3,7 +3,7 @@
 Key bindings (in the window): each pedal's footswitches have a key, shown on the switch.
 """
 from . import ccmap as m
-from .controls import ChannelSwitches, Footswitch, Knob, PageSwitch, TapTempo
+from .controls import ActionButton, ChannelSwitches, Footswitch, Knob, PageSwitch, TapTempo
 
 
 class Pedal:
@@ -35,8 +35,9 @@ def amp(hidden_amps=False):
 
 
 def channel():
-    return Pedal("channel", "Channel switcher", [ChannelSwitches(m.CHANNELS)],
-                 "Keys 0-6. The lit LED is what the amp reports.")
+    return Pedal("channel", "Channel switcher", [ChannelSwitches(m.CHANNELS), ActionButton("Save", 60)],
+                 "Keys 0-6. The lit LED is what the amp reports. Save writes your edits into the lit channel "
+                 "(not Panel); it has no key, so it cannot be hit by accident.")
 
 
 def boost():
