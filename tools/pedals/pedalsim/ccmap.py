@@ -87,6 +87,7 @@ ROWS = [
     Row(24, "range", "od_ds_tone", 100, "Tone"),
     Row(25, "range", "od_ds_bottom", 100, "Bottom"),
     Row(26, "range", "od_ds_effect_level", 100, "Booster level"),
+    Row(61, "range", "od_ds_direct_mix", 100, "Booster direct mix (clean blend)"),
     # Delay
     Row(27, "switch", "delay_on_off", 1, "Delay on"),
     Row(28, "enum", "delay_type", 10, "Delay type"),

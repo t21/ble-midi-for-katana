@@ -42,10 +42,11 @@ def channel():
 def boost():
     return Pedal("boost", "Boost / drive", [
         Knob("Type", 22, options=m.BOOST_TYPES),
-        Knob("Drive", 23), Knob("Tone", 24), Knob("Bottom", 25), Knob("Level", 26), Knob("Solo level", 90),
+        Knob("Drive", 23), Knob("Tone", 24), Knob("Bottom", 25), Knob("Level", 26), Knob("Direct mix", 61),
+        Knob("Solo level", 90),
         Footswitch("On", 21, key="b"),
         Footswitch("Solo", 3, key="s"),
-    ], "Solo adds Solo level on top of the booster, for leads.")
+    ], "Direct mix blends the clean signal back in. Solo adds Solo level on top, for leads.")
 
 
 def delay():

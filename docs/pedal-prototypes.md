@@ -20,7 +20,7 @@ firmware will do later. Until then it runs in Python, so the bridge needs no new
 |---|---|---|
 | `amp` | Type (5 panel amps; `--hidden-amps` adds 21), Gain, Volume, Bass, Middle, Treble, Presence, Chain (effect order 1-3, values not confirmed by ear) | Bright (t) |
 | `channel` | none | Panel, A1-A3, B1-B3 (keys 0-6), LED on the active channel |
-| `boost` | Type (22), Drive, Tone, Bottom, Level, Solo level | On (b), Solo (s) |
+| `boost` | Type (22), Drive, Tone, Bottom, Level, Direct mix (clean blend), Solo level | On (b), Solo (s) |
 | `delay` | Type (11), Time 1-2000 ms, Feedback, Level | On (d), Tap tempo (space bar) |
 | `reverb` | Type (7), Time, Level | On (r) |
 | `eq` | Low, Low-mid, High-mid, High, Level (centre = 0 dB) | On (q) |
