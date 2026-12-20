@@ -8,6 +8,7 @@
 
 #include "blemidi.h"
 #include "midi_stream.h"
+#include "katana_params.h"
 #include "roland_sysex.h"
 
 static int g_failures;
@@ -380,6 +381,52 @@ static void test_roland_air_ex_captured_frames(void)
     CHECK(!roland_parse(knob, sizeof(knob), 4, &m)); /* wrong model length fails the checksum */
 }
 
+/* ---------- KATANA parameter map ---------- */
+
+static void test_katana_params_table(void)
+{
+    for (size_t i = 0; i < katana_param_count; i++) {
+        const katana_param_t *p = &katana_params[i];
+        CHECK(p->block < KATANA_PATCH_BLOCKS && p->offset < 0x80 && (p->size == 1 || p->size == 2));
+        /* no two parameters overlap */
+        for (uint8_t k = 0; k < p->size; k++) {
+            CHECK(katana_param_at(p->block, (uint8_t)(p->offset + k)) == p);
+        }
+    }
+    CHECK(strcmp(katana_param_at(0x00, 0x52)->name, "amp.gain") == 0);
+    CHECK(strcmp(katana_param_at(0x06, 0x18)->name, "reverb.level") == 0);
+    CHECK(strcmp(katana_param_at(0x05, 0x63)->name, "delay.time_ms") == 0); /* second byte */
+    CHECK(katana_param_at(0x00, 0x00) == NULL);
+}
+
+static void test_katana_patch_from_amp(void)
+{
+    static katana_patch_t patch;
+    katana_patch_clear(&patch);
+    const katana_param_t *gain = katana_param_at(0x00, 0x52);
+    CHECK(katana_patch_value(&patch, gain) == -1);
+
+    /* Knob report captured from a KATANA-AIR EX: DT1 60 00 00 52 = 3B */
+    const uint8_t knob[] = {0xF0, 0x41, 0x00, 0x01, 0x05, 0x0C, 0x12, 0x60, 0x00, 0x00, 0x52, 0x3B, 0x13, 0xF7};
+    roland_msg_t m;
+    CHECK(roland_parse(knob, sizeof(knob), 3, &m));
+    CHECK(katana_patch_apply(&patch, m.addr, m.data, m.data_len));
+    CHECK(katana_patch_value(&patch, gain) == 0x3B);
+
+    /* A 14-bit value: delay time 2000 ms */
+    const uint8_t two[] = {0x0F, 0x50};
+    CHECK(katana_patch_apply(&patch, (roland_addr_t){{0x60, 0x00, 0x05, 0x62}}, two, 2));
+    CHECK(katana_patch_value(&patch, katana_param_at(0x05, 0x62)) == 2000); /* 0x0F << 7 | 0x50 */
+
+    const char name[] = "KATANA          ";
+    CHECK(katana_patch_apply(&patch, (roland_addr_t){{0x60, 0x00, 0x00, 0x00}}, (const uint8_t *)name, 16));
+    char out[17];
+    katana_patch_name(&patch, out);
+    CHECK(strcmp(out, "KATANA") == 0);
+
+    CHECK(!katana_patch_apply(&patch, (roland_addr_t){{0x00, 0x01, 0x00, 0x00}}, two, 2));
+}
+
 static void test_roland_addr_add(void)
 {
     roland_addr_t a = roland_addr_add((roland_addr_t){{0x60, 0x00, 0x00, 0x7F}}, 1);
@@ -425,6 +472,8 @@ int main(void)
     test_roland_select_channel();
     test_roland_rejects_8bit();
     test_roland_air_ex_captured_frames();
+    test_katana_params_table();
+    test_katana_patch_from_amp();
     test_roland_addr_add();
     test_identity_request();
 

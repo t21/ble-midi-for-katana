@@ -31,6 +31,14 @@ menu "Katana BLE MIDI bridge"
         bool "Send 'editor mode on' when the amp connects"
         default y
 
+    config KB_READ_PATCH
+        bool "Read and log the whole active patch on connect and after each channel change"
+        default y
+        depends on KB_EDITOR_MODE_ON_CONNECT
+        help
+            Logs every known parameter by name (amp.gain, reverb.level, ...). Used to
+            check the parameter map against the amp.
+
     config KB_FORWARD_AMP_TO_DIN
         bool "Forward messages from the amp to DIN OUT"
         default y
@@ -49,7 +57,7 @@ menu "Katana BLE MIDI bridge"
 
     config KB_LOG_BLE_RX
         bool "Log every raw BLE notification from the amp (hex)"
-        default y
+        default n
         help
             Debug aid while the AIR EX protocol is being worked out.
 
