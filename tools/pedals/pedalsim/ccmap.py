@@ -87,6 +87,7 @@ ROWS = [
     Row(24, "range", "od_ds_tone", 100, "Tone"),
     Row(25, "range", "od_ds_bottom", 100, "Bottom"),
     Row(26, "range", "od_ds_effect_level", 100, "Booster level"),
+    Row(61, "range", "od_ds_direct_mix", 100, "Booster direct mix (clean blend)"),
     # Delay
     Row(27, "switch", "delay_on_off", 1, "Delay on"),
     Row(28, "enum", "delay_type", 10, "Delay type"),
@@ -121,7 +122,7 @@ ROWS = [
     Row(118, "switch", "ns1_on_off", 1, "Noise gate on"),
     Row(119, "range", "ns1_threshold", 100, "Gate threshold"),
     Row(9, "range", "ns1_release", 100, "Gate release"),
-    # Solo / lead (booster's solo boost, amp bright switch)
+    # Booster solo and the amp's bright switch
     Row(3, "switch", "od_ds_solo_sw", 1, "Solo on"),
     Row(90, "range", "od_ds_solo_level", 100, "Solo level"),
     Row(63, "switch", "preamp_a_bright", 1, "Bright"),
