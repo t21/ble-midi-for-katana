@@ -29,7 +29,8 @@ def amp(hidden_amps=False):
         Knob("Type", 14, options=types),
         Knob("Gain", 15), Knob("Volume", 16), Knob("Bass", 17), Knob("Middle", 18),
         Knob("Treble", 19), Knob("Presence", 20),
-    ], "Presence is not on the amp's panel.")
+        Knob("Chain", 62, options=m.CHAIN_TYPES),
+    ], "Presence and Chain are not on the amp's panel. Chain values are not confirmed by ear yet.")
 
 
 def channel():

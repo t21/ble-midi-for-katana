@@ -198,3 +198,11 @@ def test_eq_shows_db_and_every_pedal_builds():
     gate = next(p for p in pedals if p.name == "gate")
     b.output(gate.controls[2].press())
     assert sim.writes[-1][0] == "ns1_on_off"
+
+
+def test_chain_switch_writes_chain_ptn():
+    m = ccmap.Mapper()
+    assert m.to_amp(cc(62, 2)) == [("param", "chain_ptn", 2)]
+    amp = P.amp()
+    chain = next(c for c in amp.controls if c.label == "Chain")
+    assert chain.move(1, 0) == [cc(62, 1)]

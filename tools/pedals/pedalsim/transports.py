@@ -194,7 +194,7 @@ class SimTransport:
             for name, p in params.PARAMS.items():
                 ch[name] = rnd.randint(1, 2000) if p.size == 2 else rnd.randint(0, 100)
             ch.update(preamp_a_type=[1, 8, 11, 24, 23][i % 5], od_ds_type=i * 3, delay_type=i, reverb_type=i % 7,
-                      fx1_fx_type=[29, 19, 20, 21, 26, 23, 22][i], fx2_fx_type=[21, 29, 19, 20, 22, 24, 26][i])
+                      fx1_fx_type=[29, 19, 20, 21, 26, 23, 22][i], chain_ptn=i % 3, fx2_fx_type=[21, 29, 19, 20, 22, 24, 26][i])
             for n in ("od_ds_on_off", "delay_on_off", "reverb_on_off", "fx1_on_off", "fx2_on_off", "eq_on_off",
                       "ns1_on_off", "od_ds_solo_sw", "preamp_a_bright"):
                 ch[n] = rnd.randint(0, 1)

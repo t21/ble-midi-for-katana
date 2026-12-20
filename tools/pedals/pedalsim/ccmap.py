@@ -53,6 +53,9 @@ MOD_TYPES = [("Chorus", 29), ("Phaser", 19), ("Flanger", 20), ("Tremolo", 21), (
 MOD_TYPE_ALSO = {"2x2_chorus_low_rate": "2x2_chorus_high_rate", "2x2_chorus_low_depth": "2x2_chorus_high_depth",
                  "2x2_chorus_low_level": "2x2_chorus_high_level"}
 
+# Effect order (BOSS TONE STUDIO "CHAIN 1-3"). Which value is which chain is not confirmed on the AIR EX yet.
+CHAIN_TYPES = [("1: Amp first", 0), ("2: BST/MOD > Amp", 1), ("3: BST/MOD > DLY/FX > Amp", 2)]
+
 CHANNELS = ["Panel", "A1", "A2", "A3", "B1", "B2", "B3"]
 
 
@@ -76,6 +79,7 @@ ROWS = [
     Row(19, "range", "preamp_a_treble", 100, "Treble"),
     Row(20, "range", "preamp_a_presence", 100, "Presence"),
     Row(7, "range", "patch_level", 100, "Channel volume (expression)"),
+    Row(62, "enum", "chain_ptn", 31, "Effect chain order"),
     # Boost / drive
     Row(21, "switch", "od_ds_on_off", 1, "Booster on"),
     Row(22, "enum", "od_ds_type", 21, "Booster type"),

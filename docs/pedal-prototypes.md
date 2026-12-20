@@ -18,7 +18,7 @@ firmware will do later. Until then it runs in Python, so the bridge needs no new
 
 | Pedal | Knobs | Switches (key) |
 |---|---|---|
-| `amp` | Type (5 panel amps; `--hidden-amps` adds 21), Gain, Volume, Bass, Middle, Treble, Presence | none |
+| `amp` | Type (5 panel amps; `--hidden-amps` adds 21), Gain, Volume, Bass, Middle, Treble, Presence, Chain (effect order 1-3, values not confirmed by ear) | none |
 | `channel` | none | Panel, A1-A3, B1-B3 (keys 0-6), LED on the active channel |
 | `boost` | Type (22), Drive, Tone, Bottom, Level | On (b) |
 | `delay` | Type (11), Time 1-2000 ms, Feedback, Level | On (d), Tap tempo (space bar) |
