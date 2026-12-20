@@ -53,6 +53,9 @@ MOD_TYPES = [("Chorus", 29), ("Phaser", 19), ("Flanger", 20), ("Tremolo", 21), (
 MOD_TYPE_ALSO = {"2x2_chorus_low_rate": "2x2_chorus_high_rate", "2x2_chorus_low_depth": "2x2_chorus_high_depth",
                  "2x2_chorus_low_level": "2x2_chorus_high_level"}
 
+# Effect order (BOSS TONE STUDIO "CHAIN 1-3"). Which value is which chain is not confirmed on the AIR EX yet.
+CHAIN_TYPES = [("1: Amp first", 0), ("2: BST/MOD > Amp", 1), ("3: BST/MOD > DLY/FX > Amp", 2)]
+
 CHANNELS = ["Panel", "A1", "A2", "A3", "B1", "B2", "B3"]
 
 
@@ -63,6 +66,7 @@ class Row:
     param: str  # parameter name; for per-type: "<block>:<slot>", e.g. "fx1:rate"
     max: int = 127
     label: str = ""
+    zero: int = None  # shown as dB around this value (EQ: 20 = 0 dB)
 
 
 ROWS = [
@@ -75,6 +79,7 @@ ROWS = [
     Row(19, "range", "preamp_a_treble", 100, "Treble"),
     Row(20, "range", "preamp_a_presence", 100, "Presence"),
     Row(7, "range", "patch_level", 100, "Channel volume (expression)"),
+    Row(62, "enum", "chain_ptn", 31, "Effect chain order"),
     # Boost / drive
     Row(21, "switch", "od_ds_on_off", 1, "Booster on"),
     Row(22, "enum", "od_ds_type", 21, "Booster type"),
@@ -105,6 +110,21 @@ ROWS = [
     Row(109, "per-type", "fx2:0", 100, "FX rate"),
     Row(110, "per-type", "fx2:1", 100, "FX depth"),
     Row(111, "per-type", "fx2:2", 100, "FX level"),
+    # EQ (the amp's own 4-band EQ block; gains 0-40, 20 = 0 dB)
+    Row(112, "switch", "eq_on_off", 1, "EQ on"),
+    Row(113, "range", "eq_low_gain", 40, "EQ low", 20),
+    Row(114, "range", "eq_low_mid_gain", 40, "EQ low-mid", 20),
+    Row(115, "range", "eq_high_mid_gain", 40, "EQ high-mid", 20),
+    Row(116, "range", "eq_high_gain", 40, "EQ high", 20),
+    Row(117, "range", "eq_level", 40, "EQ level", 20),
+    # Noise gate
+    Row(118, "switch", "ns1_on_off", 1, "Noise gate on"),
+    Row(119, "range", "ns1_threshold", 100, "Gate threshold"),
+    Row(9, "range", "ns1_release", 100, "Gate release"),
+    # Solo / lead (booster's solo boost, amp bright switch)
+    Row(3, "switch", "od_ds_solo_sw", 1, "Solo on"),
+    Row(90, "range", "od_ds_solo_level", 100, "Solo level"),
+    Row(63, "switch", "preamp_a_bright", 1, "Bright"),
 ]
 BY_CC = {r.cc: r for r in ROWS}
 
@@ -123,6 +143,11 @@ def scale_out(row, value):
     if row.kind == "enum":
         return min(value, 127)
     return max(0, min(127, round(value * 127 / row.max)))
+
+
+def show(row, value):
+    """A parameter value as the player reads it."""
+    return f"{value - row.zero:+d} dB" if row.zero is not None else str(value)
 
 
 def per_type_name(block, slot, type_value):
