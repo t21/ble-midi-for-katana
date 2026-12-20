@@ -73,6 +73,11 @@ def assert_resumed(b, since, timeout=RESUME_TIMEOUT, expect_reason=None):
     # Give the LED its 3 s of red, so the step to green is logged too.
     time.sleep(max(0.0, ERROR_S + 0.5 - took))
     events = b.events(since)
+    # Reconnect time from the N8's own clock: disconnect to "BLE-MIDI link ready" (the patch read comes after).
+    down = next((link_log.log_ms(l) for k, _, l in events if k == "disconnected"), None)
+    up = next((link_log.log_ms(l) for k, _, l in reversed(events) if k == "ready"), None)
+    if down is not None and up is not None and up >= down:
+        took = (up - down) / 1000
     steps = [k for k, _, _ in events]
     assert link_log.in_order(steps, ["disconnected", "scanning", "found", "connected", "ready", "patch"]), (
         "the bridge did not go through scan, connect, ready, patch read:\n" + explain(events)

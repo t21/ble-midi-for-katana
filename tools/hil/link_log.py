@@ -10,7 +10,8 @@ and has no hardware dependency, so its own tests run in CI.
 import re
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
-LOG = re.compile(r"^([IWE]) \((\d+)\) ([\w-]+): (.*)$")
+# The console prompt ("katana> ") can share a line with a log line, so search rather than anchor.
+LOG = re.compile(r"(?:^|\s)([IWE]) \((\d+)\) ([\w-]+): (.*)$")
 
 LED_STATES = ("off", "scanning", "connecting", "ready", "error")
 
@@ -46,7 +47,7 @@ REASONS = {
 
 def parse_line(line):
     """Return (kind, detail) for a log line, or None if it is not a connection event."""
-    m = LOG.match(ANSI.sub("", line).strip())
+    m = LOG.search(ANSI.sub("", line).strip())
     if not m:
         if line.strip() == "RESTART":
             return ("restart", "")
@@ -58,6 +59,12 @@ def parse_line(line):
             if r:
                 return (kind, r.group(1) if r.groups() else "")
     return None
+
+
+def log_ms(line):
+    """The N8's uptime in ms printed in a log line, or None."""
+    m = LOG.search(ANSI.sub("", line).strip())
+    return int(m.group(2)) if m else None
 
 
 def parse(lines):

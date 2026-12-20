@@ -68,3 +68,10 @@ def test_in_order():
     assert link_log.in_order(seq, ["scanning", "connecting", "ready"])
     assert not link_log.in_order(seq, ["ready", "scanning"])
     assert link_log.in_order(seq, [])
+
+
+def test_prompt_on_same_line():
+    line = "katana> W (12170) ble: disconnected (reason 0x216)"
+    assert link_log.parse_line(line) == ("disconnected", "0x216")
+    assert link_log.log_ms(line) == 12170
+    assert link_log.parse_line("katana> katana> I (5) led: ready") == ("led", "ready")
