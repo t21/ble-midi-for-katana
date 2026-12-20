@@ -64,7 +64,7 @@ make venv
 make pedals
 ```
 
-This opens all six pedals against a simulated amp with seven channels of random settings. Nothing
+This opens all ten pedals against a simulated amp with seven channels of random settings. Nothing
 is sent anywhere. Try: switch channels and watch the knob labels turn red; turn a knob past the amp
 value; tap the space bar four times in time and watch Delay Time follow.
 
