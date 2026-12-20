@@ -24,7 +24,7 @@ DOCKER_RUN = docker run --rm -v "$(CURDIR)":/project -e IDF_GIT_SAFE_DIR=/projec
 DOCKER_IT  = docker run --rm -it -v "$(CURDIR)":/project -e IDF_GIT_SAFE_DIR=/project $(IDF_IMAGE)
 
 .PHONY: help venv build build-bridge build-peer menuconfig merged ports \
-        flash-bridge flash-peer monitor-bridge erase-bridge hil clean need-port
+        flash-bridge flash-peer monitor-bridge erase-bridge hil link-tests clean need-port
 
 help:
 	@sed -n '2,11p' Makefile | sed 's/^# \{0,1\}//'
@@ -106,6 +106,11 @@ flash-peer: need-port $(STAMP)
 # Hardware-in-the-loop tests through the test peer
 hil: need-port $(STAMP)
 	KB_SERIAL=$(PORT) $(PY) -m pytest tools/hil -v
+
+# Bridge <-> amp connection and LED tests on the N8's console port (docs/connection-tests.md).
+# Add MANUAL=1 for the amp off/on tests, REPAIR=1 for the forget-and-pair-again test.
+link-tests: need-port $(STAMP)
+	KB_CONSOLE=$(PORT) KB_MANUAL=$(MANUAL) KB_ALLOW_REPAIR=$(REPAIR) $(PY) -m pytest tools/hil/test_link_hil.py -v -s
 
 clean:
 	rm -rf build $(PEER_DIR)/build build-host

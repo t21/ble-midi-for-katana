@@ -49,6 +49,10 @@ static ble_addr_t s_last_adv_addr;
 static uint8_t s_last_adv_type = 0xFF;
 static int64_t s_last_not_conn_log;
 static unsigned s_connect_attempt;
+static unsigned s_connects, s_drops;
+static int s_last_reason;
+static ble_addr_t s_last_peer_id;   /* identity address of the last amp we connected to */
+static bool s_have_last_peer;
 
 static int gap_event(struct ble_gap_event *event, void *arg);
 static void start_scan(void);
@@ -169,6 +173,7 @@ static int on_subscribed(uint16_t conn, const struct ble_gatt_error *error, stru
     }
     s_ready = true;
     s_failures = 0;
+    s_connects++;
     ESP_LOGI(TAG, "BLE-MIDI link ready (MTU %u)", s_mtu);
     status_led_set(STATUS_READY);
     if (s_cbs.on_ready) {
@@ -418,6 +423,8 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         struct ble_gap_conn_desc d;
         ble_gap_conn_find(s_conn, &d);
         s_peer_id = d.peer_id_addr;
+        s_last_peer_id = d.peer_id_addr;
+        s_have_last_peer = true;
         s_had_bond = have_bond_with(&s_peer_id);
         ESP_LOGI(TAG, "connected (interval %u x 1.25 ms, timeout %u x 10 ms), %s", d.conn_itvl,
                  d.supervision_timeout, s_had_bond ? "known amp, encrypting" : "not paired yet");
@@ -515,6 +522,8 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         int reason = event->disconnect.reason;
         ESP_LOGW(TAG, "disconnected (reason 0x%x)", reason);
         bool was_ready = s_ready;
+        s_drops++;
+        s_last_reason = reason;
         if (reason == BLE_HS_HCI_ERR(BLE_ERR_CONN_TERM_MIC) && s_had_bond) {
             forget_peer("amp rejected our stored keys (MIC failure)");
         } else if (reason == BLE_HS_HCI_ERR(BLE_ERR_CONN_SPVN_TMO)) {
@@ -537,6 +546,48 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     default:
         return 0;
     }
+}
+
+/* ---------- console and test hooks ---------- */
+
+void ble_central_info(ble_central_info_t *out)
+{
+    *out = (ble_central_info_t){
+        .ready = s_ready,
+        .mtu = s_mtu,
+        .connects = s_connects,
+        .drops = s_drops,
+        .failed_attempts = s_connect_attempt,
+        .last_reason = s_last_reason,
+    };
+    uint16_t conn = s_conn;
+    struct ble_gap_conn_desc d;
+    if (conn != BLE_HS_CONN_HANDLE_NONE && ble_gap_conn_find(conn, &d) == 0) {
+        out->connected = true;
+        out->encrypted = d.sec_state.encrypted;
+        out->interval = d.conn_itvl;
+        out->bonded = have_bond_with(&d.peer_id_addr);
+    }
+}
+
+esp_err_t ble_central_drop(void)
+{
+    uint16_t conn = s_conn;
+    if (conn == BLE_HS_CONN_HANDLE_NONE) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    ESP_LOGW(TAG, "dropping the link on request (test)");
+    return ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM) == 0 ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t ble_central_forget(void)
+{
+    if (!s_have_last_peer) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    char buf[40];
+    ESP_LOGW(TAG, "deleting our stored pairing with %s on request (test)", addr_str(&s_last_peer_id, buf));
+    return ble_store_util_delete_peer(&s_last_peer_id) == 0 ? ESP_OK : ESP_FAIL;
 }
 
 /* ---------- host lifecycle ---------- */

@@ -10,6 +10,10 @@
  *   patch                read the whole active patch again
  *   sweep [text]         for every parameter (or those matching <text>): read it, change it by one
  *                        step, read it back, restore it; one CSV line per parameter
+ *   link                 one LINK line: connection state, LED state and counters
+ *   link drop            disconnect from the amp as if the link was lost (the bridge reconnects)
+ *   link forget          delete the stored pairing with the amp (the next connection pairs again)
+ *   restart              restart the N8
  */
 #include "console.h"
 
@@ -20,6 +24,9 @@
 #include "ble_central.h"
 #include "bridge.h"
 #include "esp_console.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "status_led.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -321,6 +328,40 @@ static int cmd_sweep(int argc, char **argv)
     return 0;
 }
 
+static int cmd_link(int argc, char **argv)
+{
+    if (argc >= 2 && strcmp(argv[1], "drop") == 0) {
+        esp_err_t err = ble_central_drop();
+        printf("LINK DROP %s\n", err == ESP_OK ? "ok" : "not connected");
+        return err == ESP_OK ? 0 : 1;
+    }
+    if (argc >= 2 && strcmp(argv[1], "forget") == 0) {
+        esp_err_t err = ble_central_forget();
+        printf("LINK FORGET %s\n", err == ESP_OK ? "ok" : "no amp known yet");
+        return err == ESP_OK ? 0 : 1;
+    }
+    if (argc >= 2) {
+        printf("usage: link [drop|forget]\n");
+        return 1;
+    }
+    ble_central_info_t i;
+    ble_central_info(&i);
+    printf("LINK connected=%d ready=%d encrypted=%d bonded=%d mtu=%u interval=%u led=%s connects=%u drops=%u "
+           "failed_attempts=%u last_reason=0x%x uptime=%lld\n",
+           i.connected, i.ready, i.encrypted, i.bonded, i.mtu, i.interval, status_name(status_led_get()), i.connects,
+           i.drops, i.failed_attempts, (unsigned)i.last_reason, (long long)(esp_timer_get_time() / 1000000));
+    return 0;
+}
+
+static int cmd_restart(int argc, char **argv)
+{
+    printf("RESTART\n");
+    fflush(stdout);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    esp_restart();
+    return 0;
+}
+
 esp_err_t console_start(void)
 {
     esp_console_repl_t *repl = NULL;
@@ -345,6 +386,12 @@ esp_err_t console_start(void)
          .help = "Read, change by one step, read back and restore every parameter (or those matching <text>)",
          .hint = "[text]",
          .func = cmd_sweep},
+        {.command = "link",
+         .help = "Show the amp connection; 'link drop' disconnects (the bridge reconnects), 'link forget' deletes "
+                 "the stored pairing",
+         .hint = "[drop|forget]",
+         .func = cmd_link},
+        {.command = "restart", .help = "Restart the N8", .hint = NULL, .func = cmd_restart},
     };
     for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {
         ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));
