@@ -74,7 +74,7 @@ The Zero's USB port carries only raw MIDI bytes; its log goes to UART0 (GPIO16/1
 ## Status LED
 
 The N8's onboard RGB LED shows the Bluetooth state: off = not scanning, blinking blue = scanning for the amp,
-fast blue = connecting, green = connected and ready, red for 3 s = pairing failed or the link dropped.
+fast blue = connecting, green = connected and ready, red for 3 s = the amp did not answer the connection attempt, pairing failed, or the link dropped.
 The pin is `KB_STATUS_LED_GPIO` (default GPIO8) in `make menuconfig`.
 
 ## Trying parameters

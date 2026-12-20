@@ -390,6 +390,8 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             status_led_set(STATUS_CONNECTING);
         } else {
             ESP_LOGE(TAG, "connect failed: %d", rc);
+            status_led_set(STATUS_ERROR);
+            status_led_set(STATUS_IDLE);
             schedule_rescan();
         }
         return 0;
@@ -407,6 +409,8 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             s_connect_attempt++;
             ESP_LOGW(TAG, "connection attempt failed: %d%s", event->connect.status,
                      event->connect.status == BLE_HS_ETIMEOUT ? " (timeout: the amp did not answer)" : "");
+            status_led_set(STATUS_ERROR);
+            status_led_set(STATUS_IDLE); /* red for 3 s, then the next scan takes over */
             schedule_rescan();
             return 0;
         }
