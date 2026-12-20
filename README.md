@@ -25,6 +25,7 @@ Status: skeleton. Builds for ESP32-C6, unit tests pass, **not yet tried against 
 | `main/` | ESP-IDF app: NimBLE central (`ble_central.c`), DIN UART (`din_midi.c`), bridge tasks (`main.c`), `Kconfig.projbuild` |
 | `test/host/` | Unit tests for `midi_core` (gcc + ASan/UBSan, no IDF needed) |
 | `test_peer/` | Firmware for a second board (Waveshare ESP32-C6-Zero): raw MIDI between the Mac's USB serial and a 3.3 V wire to the bridge, for testing without DIN parts |
+| `tools/pedals/` | Prototype pedals in Python: the pedal behaviour, the CC/PC map the bridge will use, a window to play them |
 | `tools/hil/` | Python tools and pytest hardware-in-the-loop tests, through the test peer (`--serial`) or a USB-MIDI interface (`--port`) |
 | `docs/` | Plan, wiring, test rig options |
 
@@ -81,6 +82,12 @@ The pin is `KB_STATUS_LED_GPIO` (default GPIO8) in `make menuconfig`.
 
 The bridge has a serial command line for reading and writing any amp parameter by name: see
 [docs/parameter-console.md](docs/parameter-console.md).
+
+## Prototype pedals on the Mac
+
+Every planned pedal (amp, channel switcher, boost, delay with tap tempo, reverb, MOD/FX) runs as a Python
+window that plays the amp through the bridge, before any pedal hardware exists: `make pedals`. See
+[docs/pedal-prototypes.md](docs/pedal-prototypes.md).
 
 ## Protocol notes and credits
 
