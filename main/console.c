@@ -289,10 +289,17 @@ static int cmd_sweep(int argc, char **argv)
         if (orig < 0) {
             result = 1;
         } else {
-            test = orig < max ? orig + 1 : orig - 1;
-            write_param(p, test);
-            vTaskDelay(pdMS_TO_TICKS(60));
-            back = read_param(p);
+            /* Try one step up; if the amp refuses (often: already at its maximum), one step down. */
+            int tries[2] = {orig < max ? orig + 1 : orig - 1, orig > 0 ? orig - 1 : -1};
+            for (int k = 0; k < 2 && tries[k] >= 0; k++) {
+                test = tries[k];
+                write_param(p, test);
+                vTaskDelay(pdMS_TO_TICKS(60));
+                back = read_param(p);
+                if (back != orig) {
+                    break; /* accepted (or changed to something else): restore below */
+                }
+            }
             write_param(p, orig);
             vTaskDelay(pdMS_TO_TICKS(60));
             restored = read_param(p);

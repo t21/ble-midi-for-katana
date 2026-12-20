@@ -71,6 +71,12 @@ KB_SERIAL=/dev/cu.usbmodemXXXX pytest tools/hil -v
 
 The Zero's USB port carries only raw MIDI bytes; its log goes to UART0 (GPIO16/17).
 
+## Status LED
+
+The N8's onboard RGB LED shows the Bluetooth state: off = not scanning, blinking blue = scanning for the amp,
+fast blue = connecting, green = connected and ready, red for 3 s = pairing failed or the link dropped.
+The pin is `KB_STATUS_LED_GPIO` (default GPIO8) in `make menuconfig`.
+
 ## Trying parameters
 
 The bridge has a serial command line for reading and writing any amp parameter by name: see

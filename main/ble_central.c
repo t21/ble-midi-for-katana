@@ -13,6 +13,7 @@
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "sdkconfig.h"
+#include "status_led.h"
 
 void ble_store_config_init(void);
 
@@ -169,6 +170,7 @@ static int on_subscribed(uint16_t conn, const struct ble_gatt_error *error, stru
     s_ready = true;
     s_failures = 0;
     ESP_LOGI(TAG, "BLE-MIDI link ready (MTU %u)", s_mtu);
+    status_led_set(STATUS_READY);
     if (s_cbs.on_ready) {
         s_cbs.on_ready(s_cbs.ctx);
     }
@@ -308,8 +310,10 @@ static void start_scan(void)
     int rc = ble_gap_disc(s_own_addr_type, BLE_HS_FOREVER, &p, gap_event, NULL);
     if (rc != 0 && rc != BLE_HS_EALREADY) {
         ESP_LOGE(TAG, "scan start failed: %d", rc);
+        status_led_set(STATUS_IDLE);
     } else {
         ESP_LOGI(TAG, "scanning for \"%s\"...", CONFIG_KB_TARGET_NAME_PREFIX);
+        status_led_set(STATUS_SCANNING);
     }
 }
 
@@ -382,7 +386,9 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             .max_ce_len = 0,
         };
         int rc = ble_gap_connect(s_own_addr_type, &disc->addr, 10000, &cp, gap_event, NULL);
-        if (rc != 0) {
+        if (rc == 0) {
+            status_led_set(STATUS_CONNECTING);
+        } else {
             ESP_LOGE(TAG, "connect failed: %d", rc);
             schedule_rescan();
         }
@@ -391,6 +397,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
 
     case BLE_GAP_EVENT_DISC_COMPLETE:
         if (s_conn == BLE_HS_CONN_HANDLE_NONE && !ble_gap_conn_active()) {
+            status_led_set(STATUS_IDLE);
             schedule_rescan();
         }
         return 0;
@@ -424,6 +431,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             if (s_had_bond) {
                 forget_peer("stored keys rejected");
             }
+            status_led_set(STATUS_ERROR);
             drop(event->enc_change.conn_handle, "no encryption");
             return 0;
         }
@@ -509,6 +517,8 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             ESP_LOGW(TAG, "link lost (supervision timeout): amp out of range, busy, or it dropped us");
         }
         reset_link_state();
+        status_led_set(STATUS_ERROR);
+        status_led_set(STATUS_IDLE); /* red for 3 s, then the next scan takes over */
         if (!was_ready && ++s_failures >= 3) {
             ESP_LOGW(TAG, "%d failed attempts in a row. Put the amp in Bluetooth pairing mode, and make sure no "
                           "phone or computer is connected to it.", s_failures);

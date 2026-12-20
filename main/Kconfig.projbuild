@@ -103,6 +103,20 @@ menu "Katana BLE MIDI bridge"
             resulting link-layer update, and the link dropped 40 s later
             (LL response timeout, reason 0x222).
 
+    config KB_STATUS_LED
+        bool "Show the BLE status on an RGB LED (WS2812)"
+        default y
+        help
+            Off = not scanning, blinking blue = scanning, fast blue = connecting,
+            green = connected, red for 3 s = pairing failed or link lost.
+
+    config KB_STATUS_LED_GPIO
+        int "GPIO of the RGB LED"
+        depends on KB_STATUS_LED
+        default 8
+        help
+            The Waveshare ESP32-C6-DEV-KIT-N8 and the Espressif C6 DevKits use GPIO8.
+
     config KB_DIN_UART_NUM
         int "UART for 5-pin DIN"
         default 1

@@ -24,6 +24,7 @@
 #include "nvs_flash.h"
 #include "roland_sysex.h"
 #include "sdkconfig.h"
+#include "status_led.h"
 
 static const char *TAG = "bridge";
 
@@ -318,6 +319,7 @@ void app_main(void)
         .on_ready = on_ready,
         .on_lost = on_lost,
     };
+    status_led_start(); /* optional: logs a warning if the LED pin is not usable */
     ESP_ERROR_CHECK(ble_central_start(&cbs));
     ESP_ERROR_CHECK(console_start());
 }
