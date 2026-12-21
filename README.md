@@ -92,7 +92,7 @@ Every planned pedal (amp, channel switcher, boost, delay with tap tempo, reverb,
 window that plays the amp through the bridge, before any pedal hardware exists: `make pedals`. See
 [docs/pedal-prototypes.md](docs/pedal-prototypes.md).
 
-The first hardware pedal (amp pedal: 8 encoders, a 2.4" display, Bright footswitch) has a parts list and
+The first hardware pedal (amp pedal: 8 encoders, a 2.0" display, Bright footswitch) has a parts list and
 step-by-step wiring in [docs/amp-pedal-hardware.md](docs/amp-pedal-hardware.md).
 
 ## Protocol notes and credits
